@@ -3,8 +3,7 @@
 Profiles are reusable, bounded orientation contracts. They attach to planning,
 diagnosis, or implementation preparation; they are never standalone skills,
 workflow stages, or separate priming reports. Use at most one profile when it
-materially narrows the requested work. Owned by [workflow-router](../SKILL.md);
-see also [routing map](routing-map.md).
+materially narrows the requested work. Owned by [workflow-router](../SKILL.md).
 
 ## Backend profile
 
@@ -25,7 +24,7 @@ parent workflow, not a new artifact.
 
 **Stop/skip:** stop when the bounded slice and its direct dependencies are
 understood, or when further exploration would leave the named surface. Skip
-for frontend-only, media-generation, documentation-only, or already
+for frontend-only, documentation-only, or already
 file-scoped work. Never duplicate an RCA, plan, implementation, or review.
 
 ## Frontend profile
@@ -46,7 +45,7 @@ accessibility constraints; focused tests and validation commands; and
 unknowns. Return orientation in the parent workflow, not a new artifact.
 
 **Stop/skip:** stop when the named slice and direct dependencies are
-understood. Skip for backend-only, media-generation, documentation-only, or
+understood. Skip for backend-only, documentation-only, or
 already file-scoped work. Do not turn the profile into a UI/UX review or
 planning stage.
 

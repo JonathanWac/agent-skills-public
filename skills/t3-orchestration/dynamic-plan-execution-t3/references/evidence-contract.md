@@ -4,8 +4,8 @@ Store durable local records under `docs/agent/execution/<plan-slug>/` (project p
 
 ## Required Records
 
-- **Plan & sanity scan:** source plan path, type (`superpowers`/`piv`), approval state, requirements, acceptance criteria, allowed files, validation commands, and Plan Sanity Scan rulings.
-- **Locked topology & quota:** `harness-usage` snapshot (Weekly + Five-hour remaining %; never credentials), strategy + `strategyRationale` (uncertainty, coupling, failure cost, checkability), locked modifiers with named IDs, submitted card answers (`builderFamily`, `reviewerFamily`, `tierPreset`, `verification`, `modifiers`) + resolved `{providerInstanceId, model, options}` routes, question tool limits, commit policy, and every child record `{taskId, childThreadId, link, providerInstanceId, requestedModel, configuredModel, executedModel, options, unit, role}` (`executedModel` is separately attested or `null`).
+- **Plan & sanity scan:** source plan path, approval state, requirements, acceptance criteria, allowed files, validation commands, and Plan Sanity Scan rulings.
+- **Locked topology & quota:** optional `harness-usage` snapshot when installed (Weekly + Five-hour remaining %; never credentials), strategy + `strategyRationale` (uncertainty, coupling, failure cost, checkability), locked modifiers with named IDs, submitted card answers (`builderFamily`, `reviewerFamily`, `tierPreset`, `verification`, `modifiers`) + resolved `{providerInstanceId, model, options}` routes, question tool limits, commit policy, and every child record `{taskId, childThreadId, link, providerInstanceId, requestedModel, configuredModel, executedModel, options, unit, role}` (`executedModel` is separately attested or `null`).
 - **Lineage & review:** `currentBuilder`, immutable `builderLineage` (including `milestone-reset`, `usage-limit`, and `capability-upgrade` events with predecessor stop confirmations), unit diff package paths (`diffs/run-start`, `diffs/<unit>-pass<N>.diff`), deterministic gate results, per-unit `reviewPassCount`, findings by category (`defect`, `risk`, `preference`, `disputed`) + disposition + rationale for `accept-risk`/disputes, and Arbiter verdicts (`rootCause`, evidence, action).
 - **Checkpointed builder dispatch:** Record the milestone title and `clientRequestId` before dispatch. On acceptance, persist the child record and returned run ID, and set `currentBuilder`. For each transition after the first milestone, append one `milestone-reset` lineage event with predecessor terminal evidence and the successor child/run IDs. Use the accepted child/run to reconcile retries. Record the verified handoff used by the successor or its evidence path.
 - **Verification & preflight:** proposal, decision, accepted scope/repeats, verifier ID, per-check `{id, surface: "cli"|"browser"|"desktop", browserNotViableReason}`, every `computerUsePermission` card `{askedAt, answer, checkIds}`, check statuses (`VERIFIED`, `FAILED`, `DEFERRED`, `NOT_APPLICABLE`, `BLOCKED` with reasons), skipped required-check waiver decision (if any), evidence/screenshot paths, data effects, cleanup result, preflight status + `preflightFailureStage`, and `verification-map.md` action (`read`, `created`, `updated`, `none`).
@@ -80,6 +80,25 @@ Create when routes lock and update at every gate (probe, preflight, milestone di
 - `runMode`: `off`, `observe`, or `guided`. `observationMode` remains the compatibility boolean and is true for Observe and Guided. For a run already locked before this field existed, derive Observe or Off from its prior observation flag and persist that value. A legacy run never becomes Guided on recovery.
 - `observationCounts`: counts keyed by observation `lens` (e.g., `{"nitpick-loop": 2}`), or `{}` when the mode is Off.
 
-## Handoff & Completion Rules
+## Final Report & Completion Rules
 
-Pass plan path and exact evidence paths to `system-execution-report`. Run statuses: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. Label live, simulated, static, unrun, and blocked evidence separately. Required `FAILED`, `BLOCKED`, overdue `DEFERRED`, or unresolved **skipped required checks** (without an explicit user waiver/amendment of the approved plan requirement) prohibit both `DONE` and `DONE_WITH_CONCERNS`. For recovery after compaction or parent stop, reload the locked mode and durable evidence, including `observations.jsonl` for Observe and Guided, and reconcile live children before acting. For Observe and Guided, write `observation-retro.md` after the handoff and print its condensed version as the final section of the run report.
+At Phase 6, finalize `<evidence dir>/metrics.json`, write `<evidence dir>/execution-report.md`, and print a concise summary with exact artifact paths in chat. Do not infer completion from a claim when resulting files or command output are available; if any evidence is missing, state so explicitly rather than fabricating test, model, or review results.
+
+### Final Report Contract (`<evidence dir>/execution-report.md`)
+
+Record these 8 sections directly from actual run artifacts and `metrics.json`:
+
+1. **Source plan & approval:** source plan path, approval state, and strategy + `strategyRationale`.
+2. **Locked configuration & topology:** optional quota snapshot (when captured), `tierPreset`, locked modifiers, commit policy, and exact resolved/executed `{providerInstanceId, model, options}` routes per role.
+3. **Planned vs. actual tasks & files:** planned tasks against actual completed/partial tasks and changed files by task/unit (linking diff packages).
+4. **Validation commands & results:** exact deterministic and behavioral verification commands/outputs, explicitly labeling live, simulated, static, unrun, and blocked evidence separately.
+5. **Deviations & rulings:** deviations (class, assumption vs. reality, decision, affected paths), plan sanity rulings, and corrected or stale assumptions.
+6. **Review, arbitration & lineage:** review pass counts, findings by category and disposition, escalations/arbiter root causes (`plan-defect`, `builder-defect`, `reviewer-defect`, `missing-context`), builder context resets/replacements, and fixes (evidence only, not a new review).
+7. **Pattern metrics & graduation candidates:** summary from `metrics.json` including `preflight`/`preflightFailureStage`, `verificationSurfaces`, `computerUsePermissions`, and `graduationCandidates` for repeatable live checks worth codifying into automated tests.
+8. **Unresolved items, commits & final status:** unresolved issues, skipped items/waivers, commit actions/SHAs (if explicitly authorized), and final status (`DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`).
+
+### Completion & Recovery Gates
+
+- Required `FAILED`, `BLOCKED`, overdue `DEFERRED`, or unresolved **skipped required checks** (without an explicit user waiver/amendment of the approved plan requirement) prohibit both `DONE` and `DONE_WITH_CONCERNS`.
+- For recovery after compaction or parent stop, reload the locked mode and durable evidence, including `observations.jsonl` for Observe and Guided, and reconcile live children before acting.
+- For Observe and Guided, write `observation-retro.md` after writing `execution-report.md` and print its condensed version as the final section of the run report.

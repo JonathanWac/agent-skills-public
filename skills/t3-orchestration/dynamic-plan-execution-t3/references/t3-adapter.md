@@ -7,7 +7,7 @@ All canonical model IDs, default options, verifier routes, fallback routes, upgr
 - Call `orchestrator_capabilities` once per thread (re-call only on error or a user-named provider change). Use `search` before declaring a requested model unavailable.
 - Require `canRunChildTask: true` (and `canRunCrossProviderChildTask: true` when crossing providers), an authenticated instance, exact catalog model ID, and schema-valid options for every dispatched role.
 - **Options:** Keep Fast off (`fastMode: false` whenever the live schema supports it—check Cursor defaults carefully). Set any exposed `contextWindow` option to its smallest supported value (e.g., `300k` rather than `1m`). Never copy option keys across providers (`defaultOptions` per provider/model live in `config/models.json`, re-verified live).
-- Never route Claude or Codex models through Cursor (`Antigravity` exposes its own routes separately). Optional Cursor extras (`config/models.json` `optionalCursorExtras`) require explicit user request + live catalog confirmation.
+- Never route Claude or Codex models through Cursor (`Antigravity` exposes its own routes separately).
 - Do not install tools, authenticate providers, widen permissions, switch billing, or enable overage.
 
 ## Delegation, Waiting & Durable Identity
@@ -51,7 +51,7 @@ Within an assignment, only two conditions permit replacing `currentBuilder`:
    - *Convergence/loop triggers:* Any non-convergence trigger in [review-and-verification](review-and-verification.md#oscillation-detection-and-4-way-arbiter) → **Arbiter diagnoses first**; upgrade executes only if Arbiter returns `builder-defect`.
 
 **Replacement protocol:**
-1. Confirm trigger evidence and live availability of the designated route. For usage-limit replacement, walk the source route's ordered `fallbackMap` candidate list and pick the **first** candidate whose provider is live in `orchestrator_capabilities` AND not reported unauthenticated or exhausted by `harness-usage` (preserving UI-work preference such as `antigravity/claude-sonnet-5-5` when live). Unknown tiers or no live/authenticated fallback candidate stop for a user decision (Cursor candidates are terminal; no recursive substitution).
+1. Confirm trigger evidence and live availability of the designated route. For usage-limit replacement, walk the source route's ordered `fallbackMap` candidate list and pick the **first** candidate whose provider is live in `orchestrator_capabilities` AND not reported unauthenticated or exhausted by `harness-usage` (when installed). Unknown tiers or no live/authenticated fallback candidate stop for a user decision (Cursor candidates are terminal; no recursive substitution).
 2. Reconcile actual files, completed work, open findings, remaining pass count, and verification scope into durable evidence.
 3. Cancel any active/waiting predecessor with `task_cancel` and confirm non-writing terminal state. If writer ownership is uncertain, stop.
 4. Dispatch **one** replacement builder with the [replacement brief](prompt-blueprints.md#replacement-builder) and update `currentBuilder` + `builderLineage`.

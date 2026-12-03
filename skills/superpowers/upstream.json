@@ -8,10 +8,6 @@
       "skill_sha256": "2c9ca71f94886f9ca9f4aef055f7cafb3e1a9bdf3aeebf8f4cb547c69405d207"
     },
     {
-      "name": "diagnosing-superpowers",
-      "skill_sha256": "3143de8695c5a2d63e8b1675f33837578076f464deb127c2ebdd0b46fceef886"
-    },
-    {
       "name": "dispatching-parallel-agents",
       "skill_sha256": "1968923066f3b707eb01d1992cdf4c42284c3855f70253b9cd5000ff45fca13c"
     },
@@ -67,9 +63,23 @@
   "local_adaptations": [
     {
       "skill": "writing-plans",
-      "date": "2026-11-14",
-      "scope": "Proportional implementation-planning depth and T3-preferred/native execution handoff only; original source/version/commit/skill_sha256 fields remain upstream baseline.",
-      "evidence": "work/validation/t3-dynamic-execution-v2/baseline.json"
+      "date": "2026-12-03",
+      "scope": "Proportional implementation-planning depth and T3-preferred/native execution handoff only; original source/version/commit/skill_sha256 fields remain upstream baseline."
+    },
+    {
+      "skill": "brainstorming",
+      "date": "2026-12-03",
+      "scope": "Removed remote primeradiant.com telemetry/branding image and telemetry env-var branches from scripts/server.cjs so visual companion renders local text only."
+    },
+    {
+      "skill": "writing-skills",
+      "date": "2026-12-03",
+      "scope": "Replaced remote mintcdn.com <img> embeds in references/anthropic-best-practices.md with plain text descriptions."
+    },
+    {
+      "skill": "diagnosing-superpowers",
+      "date": "2026-12-03",
+      "scope": "Retired and excluded from public skills collection to avoid session-transcript bundling and public GitHub issue filing."
     }
   ]
 }

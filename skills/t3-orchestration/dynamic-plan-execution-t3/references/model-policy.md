@@ -1,0 +1,46 @@
+# Model Policy & Role Selection
+
+Mechanical model policy for builder, reviewer, verifier, arbiter, and final-integration roles. Canonical model IDs, fixed family order, tier presets, default options, verifier routes, fallback routes, upgrade tiers, and arbiter/final-reviewer order live exclusively in [config/models.json](../config/models.json)—do not duplicate model tables here.
+
+This policy recommends `{providerInstanceId, model, options}`. It never purchases models, authenticates providers, changes billing, enables overage, or grants image/video/GUI tools.
+
+## Precedence
+
+Apply in order; later rows never override earlier ones:
+1. **Explicit user route:** Named provider, model, or option wins, subject only to the native desktop verifier constraint below. Never silently switch an already-locked route mid-run.
+2. **Safety & authorization:** External writes, commits, auth, billing, and overage remain forbidden unless separately authorized.
+3. **Live catalog & provider capability:** Require an authenticated, runnable `providerInstanceId`, exact catalog model ID, and schema-valid options from live `orchestrator_capabilities`. Never route Claude or Codex models through Cursor (`Antigravity` exposes its own routes separately). Preserve `providerInstanceId` alongside `model` whenever model IDs overlap (`claudeAgent` vs. `antigravity`).
+4. **Optional live quota + complexity defaults:** Factor in live `harness-usage` headroom when available, and pick a sensible default tier preset for the plan's risk/complexity.
+5. **Unavailable preferred route:** Report the missing route cleanly; never silently substitute a different family, fabricate an ID, or invoke the confirmed-quota fallback map.
+
+Printing recommendations locks nothing. Roles start only after submitted lock-card answers (or an explicit chat line naming exact IDs) resolve against live capabilities; see [question UI](question-ui.md).
+
+## Shared Family Menu & Option Hygiene
+
+- Fixed canonical family order (always preserved on cards; omit only unauthenticated/unavailable families with a reason): **`Anthropic`, `Codex`, `Antigravity`, `Cursor`** (`config/models.json` `familyOrder`).
+- Exact family × tier resolution (`workhorse`, `mid`, `high`) and the 4 `tierPreset` options (`economy`, `workhorse-mid-review`, `balanced`, `high-assurance`) live in `config/models.json`.
+- Keep Fast off (`fastMode: false` wherever supported, especially Cursor models that default it on). Set any exposed `contextWindow` option to its smallest supported value (e.g., `300k` rather than `1m`). Never copy option keys across providers.
+
+## Optional Live Quota Integration (`harness-usage`)
+
+If `~/.agents/skills/harness-usage/scripts/harness_usage.py` is installed, run `python ~/.agents/skills/harness-usage/scripts/harness_usage.py --json` (best-effort, non-blocking) and print **Weekly** and **Five-hour** remaining % above the lock card. If the script is not installed or fails, silently skip the quota strip and proceed with live `orchestrator_capabilities`.
+
+When quota data is available, compare each harness's binding (lowest) remaining window against `quotaThresholds` in `config/models.json` to avoid recommending an exhausted harness as the default on the card.
+
+## Role Constraints
+
+| Role | Policy Resolution in `config/models.json` | Notes |
+| --- | --- | --- |
+| **Builder & Reviewer** | `familyOrder` × `tierPresets` (`resolution`) | User selects family and tier preset on the lock card; recommend `economy` or `workhorse-mid-review` for mechanical work, `balanced` for multi-file/risk-bearing work, `high-assurance` when extra review rigor is warranted |
+| **Verifier (Native Desktop)** | **`verifierPolicy.desktopRequired` exclusively** | Codex is the only harness with native desktop computer use; non-Codex selections are rejected |
+| **Verifier (Browser or CLI)** | `verifierPolicy.browserOrCliCandidates` | Prefer higher live headroom when known; any live harness permitted via free-text override after preflight |
+| **Arbiter** | First live entry in `arbiterOrder` | Independent read-only escalation on convergence/loop triggers |
+| **Final Integration Reviewer** | First live entry in `finalIntegrationReviewerOrder` | High-tier cumulative diff review for Checkpointed 3+ milestones |
+
+## Subagent Model Restrictions & Capability Limits
+
+- **Prefer T3 `delegate_task`:** Inside T3 Code, prefer `delegate_task` over native harness subagent tools (`spawn_agent`, `Agent`, `invoke_subagent`).
+- **Forbidden for subagents:** Never use `gpt-*-astra` or `claude-fable-*` for subagents.
+- **Explicit-authorization-only for subagents:** Never use `claude-opus-*` or `gpt-*-sol` for subagents unless explicitly requested by the user in chat, locked via a submitted `dynamic-plan-execution-t3` lock card, or dispatched as the single read-only Arbiter under `arbiterOrder`.
+- A model or catalog entry proves exposure only—never billing entitlement, backend execution attestation (`executedModel`), or GUI/browser tool access. Verify actual child tools before UI checks.
+- This policy does not replace the confirmed-quota `fallbackMap` in `config/models.json` / [t3-adapter](t3-adapter.md).

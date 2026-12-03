@@ -60,7 +60,7 @@ independently testable deliverable.
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For agentic workers:** Follow the shared router and selected executor after plan approval. Prefer dynamic-plan-execution-t3 with working T3 cross-provider delegation; preserve explicit supported choices and dynamic-plan-execution outside T3. Do not layer executors. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Follow the selected executor after plan approval. Prefer `dynamic-plan-execution-t3` when working T3 cross-provider delegation is available; otherwise use the user's chosen native executor (`subagent-driven-development` or `executing-plans`). Do not layer executors. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** [One sentence describing what this builds]
 
@@ -182,6 +182,6 @@ If you find issues, fix them inline. No need to re-review — just fix and move 
 
 ## Execution Handoff
 
-After saving and self-reviewing the plan, link it for user review. Confirm it captures the intended work and obtain approval before implementation, reusing valid approval already supplied. Preserve an explicit supported execution choice. Otherwise prefer `dynamic-plan-execution-t3` when working T3 cross-provider delegation tools are available; outside T3 retain `dynamic-plan-execution`. The selected executor owns configuration, review, persistence, verification and commit policy; never layer the stock Superpowers executor on it. Missing selected-executor mechanics stops with a blocker; inline execution requires the user's separate choice.
+After saving and self-reviewing the plan, link it for user review. Confirm it captures the intended work and obtain approval before implementation, reusing valid approval already supplied. Preserve an explicit supported execution choice. Otherwise prefer `dynamic-plan-execution-t3` when working T3 cross-provider delegation tools are available; outside T3 use the user's chosen native executor (`subagent-driven-development` or `executing-plans`). The selected executor owns configuration, review, persistence, verification and commit policy; never layer two executors on the same run. Missing selected-executor mechanics stops with a blocker; inline execution requires the user's separate choice.
 
 This is a narrow local adaptation of the shared obra/superpowers 7.0.2 skill at commit `22f0b463e7a5e579904dd6211a520321035526f7`: proportional planning depth and shared execution handoff. Original source/version/commit/hash baseline remains in `skills/superpowers/upstream.json`. The planning procedure/template remains upstream-derived; selected executor/user commit policy overrides illustrative commit steps.

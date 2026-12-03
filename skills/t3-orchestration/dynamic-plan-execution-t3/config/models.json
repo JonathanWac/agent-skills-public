@@ -250,6 +250,5 @@
   "quotaThresholds": {
     "lowRemainingPercent": 20.0,
     "headroomLeadPercent": 10.0
-  },
-  "optionalCursorExtras": ["glm-5p3", "glm-5p3-flash", "kimi-k3"]
+  }
 }
