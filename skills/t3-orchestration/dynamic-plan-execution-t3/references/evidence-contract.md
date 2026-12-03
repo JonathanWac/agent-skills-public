@@ -1,0 +1,85 @@
+# Evidence Contract & Metrics Schema
+
+Store durable local records under `docs/agent/execution/<plan-slug>/` (project plan) or `work/execution/<plan-slug>/` (projectless workspace) to survive compaction. Read this schema in Phase 1 so `metrics.json` is initialized at route lock and updated at every gate.
+
+## Required Records
+
+- **Plan & sanity scan:** source plan path, type (`superpowers`/`piv`), approval state, requirements, acceptance criteria, allowed files, validation commands, and Plan Sanity Scan rulings.
+- **Locked topology & quota:** `harness-usage` snapshot (Weekly + Five-hour remaining %; never credentials), strategy + `strategyRationale` (uncertainty, coupling, failure cost, checkability), locked modifiers with named IDs, submitted card answers (`builderFamily`, `reviewerFamily`, `tierPreset`, `verification`, `modifiers`) + resolved `{providerInstanceId, model, options}` routes, question tool limits, commit policy, and every child record `{taskId, childThreadId, link, providerInstanceId, requestedModel, configuredModel, executedModel, options, unit, role}` (`executedModel` is separately attested or `null`).
+- **Lineage & review:** `currentBuilder`, immutable `builderLineage` (including `milestone-reset`, `usage-limit`, and `capability-upgrade` events with predecessor stop confirmations), unit diff package paths (`diffs/run-start`, `diffs/<unit>-pass<N>.diff`), deterministic gate results, per-unit `reviewPassCount`, findings by category (`defect`, `risk`, `preference`, `disputed`) + disposition + rationale for `accept-risk`/disputes, and Arbiter verdicts (`rootCause`, evidence, action).
+- **Checkpointed builder dispatch:** Record the milestone title and `clientRequestId` before dispatch. On acceptance, persist the child record and returned run ID, and set `currentBuilder`. For each transition after the first milestone, append one `milestone-reset` lineage event with predecessor terminal evidence and the successor child/run IDs. Use the accepted child/run to reconcile retries. Record the verified handoff used by the successor or its evidence path.
+- **Verification & preflight:** proposal, decision, accepted scope/repeats, verifier ID, per-check `{id, surface: "cli"|"browser"|"desktop", browserNotViableReason}`, every `computerUsePermission` card `{askedAt, answer, checkIds}`, check statuses (`VERIFIED`, `FAILED`, `DEFERRED`, `NOT_APPLICABLE`, `BLOCKED` with reasons), skipped required-check waiver decision (if any), evidence/screenshot paths, data effects, cleanup result, preflight status + `preflightFailureStage`, and `verification-map.md` action (`read`, `created`, `updated`, `none`).
+- **Deviations & commits:** per deviation record task IDs, assumption vs. reality, class (`minor compatible`, `material`, `blocking`), decision, affected paths, validation impact; record commit authorization and action/ID or blocker.
+- **Run mode:** Record the locked `runMode` and what selected it (card or explicit Observe invocation) at route lock. For Observe and Guided, keep `observations.jsonl` and `observation-retro.md` inside the evidence dir per [observation-mode](observation-mode.md). For Guided, save parent qualification and intervention records with the existing evidence.
+
+## Comparison Metrics (`<evidence dir>/metrics.json`)
+
+Create when routes lock and update at every gate (probe, preflight, milestone dispatch, review, escalation, verification, replacement, run end). *(Values below are illustrative non-normative examples; populate routes from locked `config/models.json` resolutions.)*
+
+```json
+{
+  "patternSignature": {
+    "strategy": "Standard",
+    "tierPreset": "workhorse-mid-review",
+    "modifiers": ["probe-first"],
+    "routes": {
+      "builder": "<providerInstanceId/model>",
+      "reviewer": "<providerInstanceId/model>",
+      "verifier": "<providerInstanceId/model>",
+      "arbiter": "<providerInstanceId/model>",
+      "finalReviewer": null,
+      "upgrade": "<providerInstanceId/model or null>"
+    }
+  },
+  "quotaSnapshot": { "capturedAt": null, "weekly": {}, "fiveHour": {} },
+  "strategyRationale": { "uncertainty": "", "coupling": "", "failureCost": "", "checkability": "" },
+  "experimentTag": null,
+  "units": [
+    {
+      "unit": "plan",
+      "reviewPasses": 0,
+      "findings": { "defect": 0, "risk": 0, "preference": 0, "disputed": 0 },
+      "dispositions": { "fixed": 0, "investigated": 0, "acceptedRisk": 0, "rejected": 0 }
+    }
+  ],
+  "builderContextResets": 0,
+  "builderReplacements": [{ "from": "", "to": "", "reason": "usage-limit" }],
+  "escalations": [
+    {
+      "unit": "milestone-2",
+      "trigger": "oscillation",
+      "arbiterModel": "<providerInstanceId/model>",
+      "rootCause": "plan-defect",
+      "action": "paused-for-plan-amendment"
+    }
+  ],
+  "probes": [{ "assumption": "", "status": "CONFIRMED" }],
+  "preflight": "SKIPPED_MAP_FRESH",
+  "preflightFailureStage": null,
+  "verificationChecks": { "VERIFIED": 0, "FAILED": 0, "DEFERRED": 0, "NOT_APPLICABLE": 0, "BLOCKED": 0 },
+  "verificationSurfaces": { "cli": 0, "browser": 0, "desktop": 0 },
+  "computerUsePermissions": { "asked": 0, "allowed": 0, "declined": 0 },
+  "graduationCandidates": [],
+  "runMode": "off",
+  "observationMode": false,
+  "observationCounts": {},
+  "userInterventions": 0,
+  "usage": null,
+  "startedAt": "",
+  "endedAt": null,
+  "finalStatus": null
+}
+```
+
+- `builderContextResets`: count each accepted `milestone-reset` transition once, excluding the initial milestone dispatch and retries. `builderReplacements` tracks `usage-limit` and `capability-upgrade` events separately.
+- `preflight` values: `READY`, `NOT_READY`, `DEFERRED_TO_POST_BUILD`, `SKIPPED`, `SKIPPED_MAP_FRESH`, `NOT_APPLICABLE`.
+- `preflightFailureStage`: `launch`, `readiness`, `tool-discovery`, `surface-missing`, `auth`, or `null`.
+- `escalations[].trigger`: `oscillation`, `non-shrinking`, `same-defect`, `dispute`, `cross-milestone`, `pass-cap`.
+- `escalations[].rootCause`: `plan-defect`, `builder-defect`, `reviewer-defect`, `missing-context`.
+- `experimentTag`: user-supplied string or `null` (never invented). `usage`: host-reported readings only or `null`.
+- `runMode`: `off`, `observe`, or `guided`. `observationMode` remains the compatibility boolean and is true for Observe and Guided. For a run already locked before this field existed, derive Observe or Off from its prior observation flag and persist that value. A legacy run never becomes Guided on recovery.
+- `observationCounts`: counts keyed by observation `lens` (e.g., `{"nitpick-loop": 2}`), or `{}` when the mode is Off.
+
+## Handoff & Completion Rules
+
+Pass plan path and exact evidence paths to `system-execution-report`. Run statuses: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`. Label live, simulated, static, unrun, and blocked evidence separately. Required `FAILED`, `BLOCKED`, overdue `DEFERRED`, or unresolved **skipped required checks** (without an explicit user waiver/amendment of the approved plan requirement) prohibit both `DONE` and `DONE_WITH_CONCERNS`. For recovery after compaction or parent stop, reload the locked mode and durable evidence, including `observations.jsonl` for Observe and Guided, and reconcile live children before acting. For Observe and Guided, write `observation-retro.md` after the handoff and print its condensed version as the final section of the run report.
