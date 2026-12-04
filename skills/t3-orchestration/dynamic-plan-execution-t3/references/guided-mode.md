@@ -2,11 +2,7 @@
 
 Read this reference only after the user submits Guided on the run-mode question or when resuming a run with a persisted Guided selection. Guided uses the shared observation log and retro and authorizes in-scope corrections between child dispatches.
 
-## Parent Model Prerequisite
-
-Before locking Guided, check the current parent’s exact provider, model, and effort against live T3 parent metadata and `guidedParentPolicy` in [config/models.json](../config/models.json). Resolve `resolutionKeys` through `resolution` and include the exact `additionalRoutes`. This qualifies the current orchestrator, independently of the locked child routes. If the route exposes a listed effort option, require a qualified value supported by that route and confirmed in the parent settings. Use a catalog default only when the host confirms it is effective. An eligible route with no configurable effort can qualify by model alone.
-
-If the route or its required effort cannot be confirmed, preserve the other startup answers, explain the eligible live routes and settings, and pause. Let the user select a qualifying parent route in T3 or submit Observe or Off. Resume Guided only after confirming the prerequisite. Record the qualifying parent provider, model, and options at lock, and recheck them before the next Guided dispatch if the parent changed or its settings are uncertain.
+Guided is available with any parent provider, model, and effort; no parent-model qualification is required. It remains opt-in and must be selected on the run-mode question.
 
 ## Corrections Between Dispatches
 

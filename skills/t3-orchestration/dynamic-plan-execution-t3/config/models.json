@@ -1,14 +1,5 @@
 {
   "version": "2026-11-22",
-  "guidedParentPolicy": {
-    "resolutionKeys": ["codex/high", "anthropic/high", "antigravity/high", "cursor/high"],
-    "additionalRoutes": [
-      { "providerInstanceId": "codex", "model": "gpt-6.2-sol" },
-      { "providerInstanceId": "antigravity", "model": "gemini-4-neon" }
-    ],
-    "effortOptions": ["reasoningEffort", "effort", "thought_level"],
-    "qualifiedEffortValues": ["high", "xhigh", "max", "ultra"]
-  },
   "familyOrder": ["anthropic", "codex", "antigravity", "cursor"],
   "families": {
     "anthropic": {
