@@ -11,7 +11,7 @@ Validates:
 - Verification question omitted on Simple; on Standard/Checkpointed requires verificationProposalShown is True,
   required Adjust/Skip options, named provider/model IDs on Approve options, and exact desktopRequired route
   (codex/gpt-6-luna) when surface is 'desktop'.
-- Desktop surface ladder: 'desktop' requires non-empty desktopChecks [{id, reasonCategory, browserNotViableReason}]
+- Desktop verification ladder: 'desktop' (Level 3, the last verification level) requires non-empty desktopChecks [{id, reasonCategory, browserNotViableReason}]
   with a valid reasonCategory, and the desktop Approve label must say 'COMPUTER USE' and name every check ID.
 - Modifiers omitted on Simple; 4 single-select options on Standard/Checkpointed.
 - Optional trailing commitPolicy axis (after runMode, on Simple and non-Simple cards): canonical IDs
@@ -195,12 +195,12 @@ def validate_submitted_selection(
 
 
 def _validate_desktop_checks(desktop_checks, approve_opts: list) -> list[str]:
-    """Surface ladder: every computer-use check needs a valid reason, and the card must say COMPUTER USE."""
+    """Verification ladder: every Level 3 (computer use) check needs a valid reason, and the card must say COMPUTER USE."""
     errors: list[str] = []
     if not isinstance(desktop_checks, list) or not desktop_checks:
         return [
             "verification: desktop surface requires non-empty desktopChecks "
-            "[{id, reasonCategory, browserNotViableReason}] (computer use is the last rung)"
+            "[{id, reasonCategory, browserNotViableReason}] (computer use is Level 3, the last verification level)"
         ]
     check_ids: list[str] = []
     for i, chk in enumerate(desktop_checks):

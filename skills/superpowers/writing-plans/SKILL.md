@@ -90,6 +90,30 @@ break the program. Write the list here, once, with the spec in front of
 you. Then, for each line, add the test that pins it to the task that
 owns the code, in that task's own step style.]
 
+## Verification Plan
+
+[Check for `.agents/skills/verify-app/SKILL.md`. If it is present and
+the `setup-verify-app` skill is available, first run its
+`check-verify-app.py <repo> --json` and read `status`. On `CURRENT` or
+`OUTDATED`, read the file by path and follow its commands, surfaces,
+fixtures and cleanup; for `OUTDATED`, note the schema lag and `breaking`
+value here. If the validator is unavailable or cannot run, use the file
+and state here that it was not validated. If the file is absent
+(`MISSING`) or `INVALID`, don't follow it; ground this in
+`docs/agent/verification-map.md` and the repo's manifests and CI.]
+
+- **Level 0 (Unit — always required):** [exact automated test, lint,
+  typecheck and build commands, with passing output; if the repo has
+  none, a `Gap:` naming the check to add, never an invented command]
+- **Live behavioral checks:** [`V1`, `V2`, … each with action, expected
+  result and the lowest viable level:
+  **Level 1 (CLI)**,
+  **Level 2 (Browser — localhost UI)** or
+  **Level 3 (Native Desktop UI — computer use)**.
+  Level 3 also states `reasonCategory` (`no-localhost-renderer`,
+  `os-level-ui`, `native-shell-only` or `external-auth-or-hardware`) +
+  `browserNotViableReason`. Write `None` when L0 alone suffices.]
+
 ---
 ```
 
@@ -178,10 +202,12 @@ After writing the complete plan, look at the spec with fresh eyes and check the 
 
 **5. Proportion:** Compare the plan's length to the spec's. A plan several times longer than the spec it implements is a transcript of the program, not a plan. If code blocks are most of the document, replace bodies with signatures, test names and assertions, and check that each step is still unambiguous.
 
+**6. Verification coverage:** Does the Verification Plan give exact L0 commands (or the `Gap:`), and an L1–L3 check for each behavior L0 cannot prove? Ground them in `.agents/skills/verify-app/SKILL.md` when it is present and not `INVALID`.
+
 If you find issues, fix them inline. No need to re-review — just fix and move on. If you find a spec requirement with no task, add the task.
 
 ## Execution Handoff
 
 After saving and self-reviewing the plan, link it for user review. Confirm it captures the intended work and obtain approval before implementation, reusing valid approval already supplied. Preserve an explicit supported execution choice. Otherwise prefer `dynamic-plan-execution-t3` when working T3 cross-provider delegation tools are available; outside T3 use the user's chosen native executor (`subagent-driven-development` or `executing-plans`). The selected executor owns configuration, review, persistence, verification and commit policy; never layer two executors on the same run. Missing selected-executor mechanics stops with a blocker; inline execution requires the user's separate choice.
 
-This is a narrow local adaptation of the shared obra/superpowers 7.0.2 skill at commit `22f0b463e7a5e579904dd6211a520321035526f7`: proportional planning depth and shared execution handoff. Original source/version/commit/hash baseline remains in `skills/superpowers/upstream.json`. The planning procedure/template remains upstream-derived; selected executor/user commit policy overrides illustrative commit steps.
+This is a narrow local adaptation of the shared obra/superpowers 7.0.2 skill at commit `22f0b463e7a5e579904dd6211a520321035526f7`: proportional planning depth, shared execution handoff, and the L0–L3 Verification Plan header block with its Self-Review check. Original source/version/commit/hash baseline remains in `skills/superpowers/upstream.json`. The planning procedure/template remains upstream-derived; selected executor/user commit policy overrides illustrative commit steps.

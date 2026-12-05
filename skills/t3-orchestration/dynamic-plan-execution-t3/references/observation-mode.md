@@ -38,7 +38,7 @@ Use these `lens` IDs. Add a new kebab-case ID only when none fits.
 **Verifier**
 - `unviewed-visual-claim`: claimed visual verification without evidence that pixels were viewed.
 - `tab-leak`: owned tabs left open or cleanup skipped.
-- `surface-overreach`: used or requested computer use where the browser/CLI rung was viable, or acted outside approved scope or data.
+- `surface-overreach`: used or requested computer use where Level 1 (CLI) or Level 2 (Browser) was viable, or acted outside approved scope or data.
 
 **Arbiter / final reviewer**
 - `hedged-verdict`: multiple or unclear root causes, or recommending a forbidden action (4th pass, edits).

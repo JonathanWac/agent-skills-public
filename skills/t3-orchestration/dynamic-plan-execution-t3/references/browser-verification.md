@@ -2,7 +2,7 @@
 
 Use this procedure in browser preflight and accepted browser checks. T3 supplies browser automation independently of a harness's own browser integration. Establish the selected child's actual tools; neither a model name nor the parent's tool menu proves access.
 
-This is the **default UI verification path** (surface ladder rung 1). Desktop computer use is never a fallback for a failure in any stage below—record the failure as `NOT_READY`/`BLOCKED` instead.
+This is the **default UI verification path** (verification ladder Level 2 (Browser)). Desktop computer use is never a fallback for a failure in any stage below—record the failure as `NOT_READY`/`BLOCKED` instead.
 
 ## Discover in the child
 

@@ -64,7 +64,7 @@
     {
       "skill": "writing-plans",
       "date": "2026-12-03",
-      "scope": "Proportional implementation-planning depth and T3-preferred/native execution handoff only; original source/version/commit/skill_sha256 fields remain upstream baseline."
+      "scope": "Proportional implementation-planning depth and T3-preferred/native execution handoff, plus (2026-12-04) an L0–L3 Verification Plan header block with project-local verify-app lookup/fallback and a Verification coverage Self-Review item; original source/version/commit/skill_sha256 fields remain upstream baseline."
     },
     {
       "skill": "brainstorming",

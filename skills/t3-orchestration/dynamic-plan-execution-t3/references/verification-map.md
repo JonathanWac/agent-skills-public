@@ -2,6 +2,8 @@
 
 A verification map records confirmed facts about how to launch (or reuse), reach, and observe a project for behavioral verification so later runs do not rediscover them or stall on unnecessary preflight.
 
+It is the **fallback** store, for repositories without `.agents/skills/verify-app/SKILL.md` or whose `verify-app` is `INVALID`. Otherwise `verify-app` is the source and this map is neither created nor updated; see [source priority](review-and-verification.md#per-project-verification-source-priority--validation-behavior).
+
 ## Location
 
 - Project: `docs/agent/verification-map.md`
@@ -11,11 +13,12 @@ A verification map records confirmed facts about how to launch (or reuse), reach
 
 - **Writer:** orchestrator only, from confirmed preflight or verifier evidence. Builders, reviewers, and verifiers never edit the map.
 - **Authorization:** approving a verification proposal covers creating or updating the named map path; skipping verification authorizes no write.
-- **When read & preflight interaction:** read whenever building a verification proposal. A fresh, confirmed map with unchanged launch plumbing allows skipping pre-build preflight (`SKIPPED_MAP_FRESH`) unless native desktop computer use, external auth, or brittle third-party services apply.
+- **When read & preflight interaction:** read whenever building a verification proposal in fallback. A fresh, confirmed map with unchanged launch plumbing allows skipping pre-build preflight (`SKIPPED_MAP_FRESH`) unless native desktop computer use, external auth, or brittle third-party services apply.
 - **Reuse healthy running servers:** always check the readiness signal/port before launching a new dev server so already-running instances are reused instead of failing with `EADDRINUSE`.
 - **When updated:** after preflight returns `READY` or a verifier run confirms changed launch/observation facts. Update `Last confirmed` each time. Record `NOT_READY` blockers in run evidence, never as confirmed facts.
 - **No secrets:** never store passwords, tokens, cookies, API keys, or personal data—name only the dedicated test identity and where an authorized human obtains credentials.
 - `Simple` runs do not read or write the map.
+- **Surface labels:** older maps label the two `Surface viability` lines with the former numbers 1 and 2. Read them as Level 2 (Browser) and Level 3 (Desktop), and relabel on the next authorized update.
 
 ## Template
 
@@ -40,8 +43,8 @@ A verification map records confirmed facts about how to launch (or reuse), reach
 <dedicated test account/profile name, seed/fixture commands, data boundaries; no credentials>
 
 ## Surface viability
-- Browser-reachable (rung 1): <URLs/routes confirmed working in the T3 browser>
-- Desktop only (rung 2): <surface — browserNotViableReason>
+- Browser-reachable, Level 2 (Browser): <URLs/routes confirmed working in the T3 browser>
+- Desktop only, Level 3 (Desktop): <surface — reasonCategory, browserNotViableReason>
 
 ## Observation methods
 <browser/desktop tool, screenshot locations, log paths, DB read-only queries>

@@ -359,7 +359,9 @@ def test_desktop_verification_requires_exact_desktop_route_luna():
 def test_desktop_surface_requires_browser_not_viable_reasons():
     missing = _standard_payload(verifier_surface="desktop")
     del missing["desktopChecks"]
-    assert any("requires non-empty desktopChecks" in e for e in validate(missing))
+    missing_errors = validate(missing)
+    assert any("requires non-empty desktopChecks" in e for e in missing_errors)
+    assert any("computer use is Level 3, the last verification level" in e for e in missing_errors)
 
     tooling = _standard_payload(verifier_surface="desktop")
     tooling["desktopChecks"][0]["reasonCategory"] = "tool-discovery"
