@@ -228,8 +228,8 @@ def _check_frontmatter(block: list[str] | None, errors: list[str]) -> str | None
     if not (data.get("description") or "").startswith("Use when"):
         errors.append("frontmatter 'description' must be present and start with 'Use when'")
     metadata = data.get("metadata") or {}
-    if metadata.get("generator") != "setup-verify-app":
-        errors.append("frontmatter 'metadata.generator' must be 'setup-verify-app'")
+    if metadata.get("generator") != "verify-app-setup":
+        errors.append("frontmatter 'metadata.generator' must be 'verify-app-setup'")
     version = metadata.get("schema_version")
     if not version:
         errors.append("frontmatter 'metadata.schema_version' is missing")
@@ -659,7 +659,7 @@ def check_verify_app(target: Path | str, current_version: str = CURRENT_SCHEMA_V
     if found[:2] < current[:2]:
         result["breaking"] = found[0] < current[0]
         impact = " (breaking schema changes)" if result["breaking"] else ""
-        result["upgradeHint"] = (f"Run /setup-verify-app to upgrade verify-app from "
+        result["upgradeHint"] = (f"Run /verify-app-setup to upgrade verify-app from "
                                  f"{result['foundVersion']} to {current_version}{impact}.")
         return finish("OUTDATED")
     result["patchBehind"] = found[:2] == current[:2] and found[2] < current[2]

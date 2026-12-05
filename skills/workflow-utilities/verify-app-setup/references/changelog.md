@@ -21,7 +21,7 @@ SemVer, compared by `scripts/check-verify-app.py` against each file's `metadata.
 
 **Repair** (`INVALID`): fix each reported error under the same preservation rule. A file with no readable `schema_version` (for example, hand-written) is restructured to the current schema in [verify-app-schema.md](verify-app-schema.md).
 
-A file whose version is **newer** than this changelog means `setup-verify-app` is out of date, even if the validator reports `CURRENT` or `INVALID`. Edit nothing in it, never downgrade it, and update `setup-verify-app` first.
+A file whose version is **newer** than this changelog means `verify-app-setup` is out of date, even if the validator reports `CURRENT` or `INVALID`. Edit nothing in it, never downgrade it, and update `verify-app-setup` first.
 
 ## 1.0.0
 

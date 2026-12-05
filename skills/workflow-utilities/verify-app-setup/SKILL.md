@@ -1,11 +1,11 @@
 ---
-name: setup-verify-app
+name: verify-app-setup
 description: Use when creating, migrating, auditing, or upgrading a project-local verify-app verification skill in a repository
 metadata:
   schema_version: "1.0.0"
 ---
 
-# Setup Verify App
+# Verify App Setup
 
 Maintain `<repo>/.agents/skills/verify-app/SKILL.md`, the repository's L0–L3 verification playbook.
 
@@ -19,7 +19,7 @@ python <skill-dir>/scripts/check-verify-app.py <repo> --json
 
 `<skill-dir>` is this skill's directory. `MISSING` and `INVALID` both exit 1, so read `status`.
 
-**First, whatever the status (even `CURRENT` or `INVALID`),** compare a readable `foundVersion` with `currentVersion`. If the file is newer, edit nothing, including `Last Confirmed`; stop and tell the user to update `setup-verify-app`.
+**First, whatever the status (even `CURRENT` or `INVALID`),** compare a readable `foundVersion` with `currentVersion`. If the file is newer, edit nothing, including `Last Confirmed`; stop and tell the user to update `verify-app-setup`.
 
 | Status | Mode |
 | --- | --- |
@@ -38,7 +38,7 @@ Show each level's status and entrypoint. Ask only what the repository cannot ans
 
 ## 4. Author or Upgrade
 
-- Write only the canonical path, with `metadata.schema_version: "1.0.0"` and `metadata.generator: "setup-verify-app"`.
+- Write only the canonical path, with `metadata.schema_version: "1.0.0"` and `metadata.generator: "verify-app-setup"`.
 - Give all four levels a status and explain each `Not Applicable`. L0 is always required; with no runner, use `Required — Baseline Missing` plus `Gap:`.
 - Preserve project-specific commands, ports, routes, fixtures, and recipes.
 - Record env var names, never values from `.env` files or old notes.

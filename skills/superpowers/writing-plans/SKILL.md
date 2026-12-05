@@ -93,7 +93,7 @@ owns the code, in that task's own step style.]
 ## Verification Plan
 
 [Check for `.agents/skills/verify-app/SKILL.md`. If it is present and
-the `setup-verify-app` skill is available, first run its
+the `verify-app-setup` skill is available, first run its
 `check-verify-app.py <repo> --json` and read `status`. On `CURRENT` or
 `OUTDATED`, read the file by path and follow its commands, surfaces,
 fixtures and cleanup; for `OUTDATED`, note the schema lag and `breaking`

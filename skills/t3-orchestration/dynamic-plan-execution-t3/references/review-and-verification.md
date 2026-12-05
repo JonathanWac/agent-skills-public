@@ -70,19 +70,19 @@ The 3-pass unit cap is a circuit breaker, not a speed bump to bypass via repeate
 
 Resolve the source in Phase 1, by explicit path in the target repository, in every harness (no `.claude/skills/` mirror needed):
 
-1. **Primary:** `.agents/skills/verify-app/SKILL.md`. If it exists and the `setup-verify-app` skill is installed, run `python <setup-verify-app-dir>/scripts/check-verify-app.py <repo> --json` and branch on `status` (`MISSING` and `INVALID` share exit code 1).
+1. **Primary:** `.agents/skills/verify-app/SKILL.md`. If it exists and the `verify-app-setup` skill is installed, run `python <verify-app-setup-dir>/scripts/check-verify-app.py <repo> --json` and branch on `status` (`MISSING` and `INVALID` share exit code 1).
 2. **Fallback:** [`docs/agent/verification-map.md`](verification-map.md) (projectless: `work/verification-map.md`), when `verify-app` is absent or `INVALID`.
 
 | Validator result | Source used | Pre-Card Printout notice | Can skip preflight | `Last Confirmed` writes |
 | --- | --- | --- | --- | --- |
 | `CURRENT` (exit `0`) | `verify-app` | None | Yes, if [fresh](#conditional-base-plumbing-non-blocking-preflight) | Allowed |
-| `OUTDATED`, `breaking: false` (exit `2`) | `verify-app` | One-line, non-blocking upgrade notice recommending `/setup-verify-app` | Yes, if fresh | Allowed |
-| `OUTDATED`, `breaking: true` (exit `2`) | `verify-app` | Clear warning recommending `/setup-verify-app` | **No** | Allowed |
-| `INVALID` (exit `1`) | Fallback | `verify-app INVALID: <errors>; falling back; run /setup-verify-app to repair` | Map rules only | None |
+| `OUTDATED`, `breaking: false` (exit `2`) | `verify-app` | One-line, non-blocking upgrade notice recommending `/verify-app-setup` | Yes, if fresh | Allowed |
+| `OUTDATED`, `breaking: true` (exit `2`) | `verify-app` | Clear warning recommending `/verify-app-setup` | **No** | Allowed |
+| `INVALID` (exit `1`) | Fallback | `verify-app INVALID: <errors>; falling back; run /verify-app-setup to repair` | Map rules only | None |
 | `MISSING` (exit `1`) | Fallback | None | Map rules only | None |
 | Validator unavailable, cannot run, or returns no `status`, and the file exists | `verify-app` | `verify-app not validated: <why>` | **No** | None |
 
-If the validator is unavailable and the file does not exist, use the fallback. If neither source exists, derive commands from the plan, manifests, and CI. If `foundVersion` is newer than `currentVersion`, make no `verify-app` writes and recommend updating `setup-verify-app`.
+If the validator is unavailable and the file does not exist, use the fallback. If neither source exists, derive commands from the plan, manifests, and CI. If `foundVersion` is newer than `currentVersion`, make no `verify-app` writes and recommend updating `verify-app-setup`.
 
 The source documents **how** to verify. It never authorizes actions, data effects, or computer use beyond the accepted proposal. `Simple` runs use it only for L0 commands: no preflight, verifier, or writes.
 
@@ -90,7 +90,7 @@ The source documents **how** to verify. It never authorizes actions, data effect
 
 - **Structurally read-only during runs:** builders, reviewers, and verifiers never edit `verify-app`. (An approved plan task that names the file is ordinary product work, not a run record.)
 - **Orchestrator exception:** for a level actually observed ready in preflight or confirmed by a live check, where the table allows writes, launch plumbing matches, and the [clean-plumbing rule](#clean-plumbing-rule-for-writes) holds, update ONLY that level's line in `## Last Confirmed`: date, revision, state, and command or surface, in the format already there. One level never confirms another. Approving the verification proposal covers this write; skipping verification authorizes none. Re-run the validator afterwards and confirm the status is unchanged.
-- **Plumbing drift:** if launch or surface plumbing materially differs from what `verify-app` documents, or new surfaces were discovered, leave that level's record unchanged, report the findings in run evidence and the Final Report, and recommend `/setup-verify-app`.
+- **Plumbing drift:** if launch or surface plumbing materially differs from what `verify-app` documents, or new surfaces were discovered, leave that level's record unchanged, report the findings in run evidence and the Final Report, and recommend `/verify-app-setup`.
 - **No competing map:** while `verify-app` is the source, never create or update `verification-map.md`. In fallback, the [map rules](verification-map.md#rules) apply unchanged.
 
 #### Clean-Plumbing Rule for Writes

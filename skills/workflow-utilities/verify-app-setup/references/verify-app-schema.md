@@ -13,7 +13,7 @@ Exact spellings below are checked by `scripts/check-verify-app.py`. Start from t
 | `name` | `verify-app` |
 | `description` | Starts with `Use when`; names triggers, not workflow. Example: `Use when verifying code changes, writing verification plans, or running L0-L3 checks against Acme API` |
 | `metadata.schema_version` | `"1.0.0"` (quoted string) |
-| `metadata.generator` | `"setup-verify-app"` |
+| `metadata.generator` | `"verify-app-setup"` |
 
 At most 1024 characters. Every `metadata` value is a string. An unquoted value must not contain `: `.
 
@@ -148,7 +148,7 @@ name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Taskboard
 metadata:
   schema_version: "1.0.0"
-  generator: "setup-verify-app"
+  generator: "verify-app-setup"
 ---
 
 # Verify Taskboard

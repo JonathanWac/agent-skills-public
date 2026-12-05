@@ -28,7 +28,7 @@ name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Demo App
 metadata:
   schema_version: "1.0.0"
-  generator: "setup-verify-app"
+  generator: "verify-app-setup"
 ---
 
 # Verify Demo App
@@ -186,8 +186,8 @@ def test_handles_utf8_bom_and_crlf_line_endings(tmp_path):
         (edit("description: Use when verifying", "summary: Use when verifying"), "description"),
         (edit("against Demo App", "against Demo App " + "x" * 1000), "1024"),
         (edit('  schema_version: "1.0.0"\n', ""), "schema_version"),
-        (edit('  generator: "setup-verify-app"\n', ""), "generator"),
-        (edit('generator: "setup-verify-app"', 'generator: "someone-else"'), "generator"),
+        (edit('  generator: "verify-app-setup"\n', ""), "generator"),
+        (edit('generator: "verify-app-setup"', 'generator: "someone-else"'), "generator"),
         (edit("name: verify-app\n", "name: verify-app\nthis is not yaml\n"), "frontmatter"),
         (edit('schema_version: "1.0.0"', 'schema_version: "1.0.0'), "quote"),
         (edit("description: Use when verifying", "description: Use when: verifying"), "frontmatter"),
@@ -662,8 +662,8 @@ def test_rows_without_leading_pipe_keep_safe_forms(tmp_path, safe):
 # --- Review regressions: metadata values must be YAML strings ---------------
 
 def with_metadata(raw: str) -> str:
-    return edit('  generator: "setup-verify-app"\n',
-                f'  generator: "setup-verify-app"\n  extra: {raw}\n')
+    return edit('  generator: "verify-app-setup"\n',
+                f'  generator: "verify-app-setup"\n  extra: {raw}\n')
 
 
 @pytest.mark.parametrize(
@@ -823,7 +823,7 @@ def test_json_reports_newer_found_version_for_comparison(tmp_path, extra, status
 def test_skill_detect_mode_compares_versions_and_stops_on_newer():
     detect = skill_step(1)
     for needle in ("--json", "foundVersion", "currentVersion", "newer", "INVALID",
-                   "edit nothing", "update `setup-verify-app`"):
+                   "edit nothing", "update `verify-app-setup`"):
         assert needle in detect, needle
 
 

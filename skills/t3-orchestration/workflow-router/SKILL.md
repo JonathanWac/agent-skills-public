@@ -44,8 +44,8 @@ Also:
 | Independent high-intelligence second opinion | `intelligent-critique` | Read-only fresh critic subagent |
 | Pause or transfer chat context to a fresh session | `handoff-session` | Read-only, chat-only copy-paste prompt |
 | Create or refine a skill | `writing-skills` | Follow TDD-for-skills workflow |
-| Create, migrate, or upgrade a repo's verification skill | `setup-verify-app` | Scaffolds or upgrades `.agents/skills/verify-app/SKILL.md` with schema version check |
-| Run project-specific L0–L3 app verification | `.agents/skills/verify-app/SKILL.md` | When present, first run `setup-verify-app`'s `check-verify-app.py <repo> --json` if available and inspect `status`. `CURRENT`/`OUTDATED`: use the file; validator unavailable or cannot run: note it as unvalidated and you may use the file. If absent, `MISSING` or `INVALID`, use `docs/agent/verification-map.md` or the repo's own checks. Read by path (all harnesses); pair with `verification-before-completion` |
+| Create, migrate, or upgrade a repo's verification skill | `verify-app-setup` | Scaffolds or upgrades `.agents/skills/verify-app/SKILL.md` with schema version check |
+| Run project-specific L0–L3 app verification | `.agents/skills/verify-app/SKILL.md` | When present, first run `verify-app-setup`'s `check-verify-app.py <repo> --json` if available and inspect `status`. `CURRENT`/`OUTDATED`: use the file; validator unavailable or cannot run: note it as unvalidated and you may use the file. If absent, `MISSING` or `INVALID`, use `docs/agent/verification-map.md` or the repo's own checks. Read by path (all harnesses); pair with `verification-before-completion` |
 | Specialized domain work | Matching domain skill | Domain skill owns execution; do not layer generic process |
 
 ## Output
