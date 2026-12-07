@@ -23,6 +23,26 @@ SemVer, compared by `scripts/check-verify-app.py` against each file's `metadata.
 
 A file whose version is **newer** than this changelog means `verify-app-setup` is out of date, even if the validator reports `CURRENT` or `INVALID`. Edit nothing in it, never downgrade it, and update `verify-app-setup` first.
 
+## 1.1.0
+
+The playbook becomes a reference an agent picks from, and computer use is opt-in.
+
+- L3 gains the status `Restricted`, the default. `Applicable` requires a `computerUseAuthorized: YYYY-MM-DD - ...` line recording the user's explicit opt-in. A `Restricted` L3 may still list its `reasonCategory` surfaces.
+- `Last Confirmed` gains the state `restricted`, used for L3 exactly when it is `Restricted`.
+- L1 and L2 drop `Required`; each applicable one needs a `Use when:` line and is written as start → exercise → check.
+- The title intro says the playbook is a reference: pick the lowest level that proves the change, and never use a `Restricted` level.
+- L0 also documents how to run a narrower set.
+
+These rules apply to files declaring `1.1.0` or later; a valid `1.0.0` file reports `OUTDATED` (non-breaking).
+
+Migration steps from 1.0.0:
+
+1. Add the usage guidance to the intro under the `# Verify` title.
+2. L3 `Applicable` or `Required`: ask the user whether to keep computer use. On an explicit yes, mark it `Applicable` and add `computerUseAuthorized:` with today's date and their words. Otherwise mark it `Restricted`, start the text with `Restricted - computer use is not authorized`, keep the `reasonCategory` pairs, drop interaction steps, and set its `Last Confirmed` state to `restricted`.
+3. L1 or L2 `Required`: change to `Applicable` and keep the intent as a `Use when:` line. Add a `Use when:` line to every other applicable L1 or L2.
+4. Restructure applicable L1/L2 text into start → exercise → check, keeping every command, port, route, and recipe. An L1 that only dry-runs a launcher gains how to launch or reuse the real app and call it.
+5. Keep `Last Confirmed` records whose level still runs the same thing; a level whose commands changed becomes `unconfirmed`.
+
 ## 1.0.0
 
 Initial schema.

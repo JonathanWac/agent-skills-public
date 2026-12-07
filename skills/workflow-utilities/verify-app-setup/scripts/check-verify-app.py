@@ -10,12 +10,17 @@ Exit codes:
 Line formats the validator reads (all outside code fences and HTML comments):
   Verification Levels  one table row each for L0..L3, with a "Status" column (else the second)
   Level 0 gap          "Gap: <text>" line, required with "Required - Baseline Missing"
-  Level 1 and 2        table "Not Applicable" if and only if the subsection starts with it
+  Level 1 and 2        table "Not Applicable" if and only if the subsection starts with it;
+                       from 1.1.0 an applicable level needs a "Use when: <text>" line
   Core sections        launch, fixtures and cleanup need content; a bare "N/A" is not content
-  Level 3 applicable   paired "reasonCategory: X" and "browserNotViableReason: text" lines
+  Level 3 applicable   paired "reasonCategory: X" and "browserNotViableReason: text" lines;
+                       from 1.1.0 also "computerUseAuthorized: YYYY-MM-DD ..." (user opt-in)
+  Level 3 restricted   from 1.1.0: table "Restricted" if and only if the subsection starts
+                       with it; reasonCategory pairs are optional but must be well formed
   Last Confirmed       one line (or table row) per level:
                          L1: YYYY-MM-DD, <sha or branch>, <state> - <command or surface>
-                       state is confirmed | unconfirmed | not applicable | FAILING baseline;
+                       state is confirmed | unconfirmed | not applicable | FAILING baseline,
+                       or restricted (L3 only, exactly when L3 is Restricted);
                        the trailing detail is required for confirmed and FAILING baseline
 
 Standard library only. Error messages never echo suspected secret values.
@@ -29,7 +34,9 @@ import re
 import sys
 from pathlib import Path
 
-CURRENT_SCHEMA_VERSION: str = "1.0.0"
+CURRENT_SCHEMA_VERSION: str = "1.1.0"
+# Files declaring this version or later are held to the 1.1.0 level-status rules.
+RESTRICTED_L3_SINCE: tuple[int, int, int] = (1, 1, 0)
 VALID_DESKTOP_REASON_CATEGORIES: tuple[str, ...] = (
     "no-localhost-renderer",
     "os-level-ui",
@@ -66,14 +73,14 @@ _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _INLINE_TOKEN = re.compile(r"\\.|`+|<!--")
 _LIST_MARKER = re.compile(r"^\s*(?:(?:[-*+>]|\d+[.)])\s+)*")
 _LEVEL_PREFIX = re.compile(r"^\|?\s*(?:L|Level\s*)([0-3])\b(.*)$", re.IGNORECASE)
-_TABLE_STATUS = re.compile(r"^(required - baseline missing|not applicable|required|applicable)(?!\w)")
+_TABLE_STATUS = re.compile(r"^(required - baseline missing|not applicable|required|applicable|restricted)(?!\w)")
 # Last Confirmed: every field is positional, so "never confirmed" cannot read as "confirmed".
 _FIELD_SEP = r"(?:\s*[,;|]\s*|\s+[-\u2013\u2014]+\s+)"
 _CONFIRMATION = re.compile(
     r"(?:\s*\([^)]*\))?(?:\s*[:|]\s*|\s+[-\u2013\u2014]+\s+)"
     r"(?P<date>\d{4}-\d{2}-\d{2})" + _FIELD_SEP +
     r"(?P<revision>[^\s,;|]+)" + _FIELD_SEP +
-    r"(?P<state>unconfirmed|confirmed|not applicable|failing baseline)"
+    r"(?P<state>unconfirmed|confirmed|not applicable|failing baseline|restricted)"
     r"(?:(?:\s*[,;|:]|\s+[-\u2013\u2014]+(?=\s|$))(?P<observed>.*))?\s*",
     re.IGNORECASE,
 )
@@ -339,14 +346,18 @@ def _clean(line: str) -> str:
     return _LIST_MARKER.sub("", line).replace("*", "").replace("`", "").strip()
 
 
-def _declares_not_applicable(doc: _Document, span: range) -> bool:
-    """True if the first visible text is a 'Not Applicable' marker outside code."""
+def _declares(doc: _Document, span: range, marker: str) -> bool:
+    """True if the first visible text is the given status marker outside code."""
     for index in span:
         text = _clean(doc.visible[index]).lstrip("_ ")
         if text:
             text = re.sub(r"^status\s*:\s*", "", text, flags=re.IGNORECASE)
-            return index not in doc.code and text.lower().startswith("not applicable")
+            return index not in doc.code and text.lower().startswith(marker)
     return False
+
+
+def _declares_not_applicable(doc: _Document, span: range) -> bool:
+    return _declares(doc, span, "not applicable")
 
 
 def _says_something(doc: _Document, span: range) -> bool:
@@ -424,7 +435,12 @@ def _table_statuses(doc: _Document, span: range) -> dict[int, list[str | None]]:
     return statuses
 
 
-def _check_levels(doc: _Document, errors: list[str]) -> None:
+def _check_levels(doc: _Document, errors: list[str], modern: bool) -> dict[int, list[str | None]]:
+    """Check level statuses and procedures; return the table statuses by level.
+
+    'modern' applies the 1.1.0 rules: L1/L2 are Applicable or Not Applicable with a
+    'Use when:' line, and L3 is Restricted unless the user explicitly authorized computer use.
+    """
     levels_span = doc.section(2, "Verification Levels")
     statuses: dict[int, list[str | None]] = {}
     if levels_span is not None:
@@ -438,9 +454,16 @@ def _check_levels(doc: _Document, errors: list[str]) -> None:
             if level == 0:
                 allowed = ("required", "required - baseline missing")
                 expected = "'Required' or 'Required - Baseline Missing' (L0 is always required)"
-            else:
+            elif not modern:
                 allowed = ("required", "applicable", "not applicable")
                 expected = "'Applicable', 'Required', or 'Not Applicable'"
+            elif level < 3:
+                allowed = ("applicable", "not applicable")
+                expected = ("'Applicable' or 'Not Applicable'; record a preference "
+                            "in a 'Use when:' line instead of 'Required'")
+            else:
+                allowed = ("restricted", "applicable", "not applicable")
+                expected = "'Restricted', 'Applicable', or 'Not Applicable'"
             if any(status not in allowed for status in statuses[level]):
                 errors.append(f"Verification Levels: L{level} status must be {expected}")
 
@@ -450,10 +473,13 @@ def _check_levels(doc: _Document, errors: list[str]) -> None:
         if span is None or not doc.has_content(span):
             continue  # already reported as missing or empty
         marked = _declares_not_applicable(doc, span)
-        contradicting = ("required", "applicable") if marked else ("not applicable",)
+        contradicting = ("required", "applicable", "restricted") if marked else ("not applicable",)
         if any(status in contradicting for status in statuses.get(level, [])):
             errors.append(f"L{level}: table status and '### {title}' disagree; "
                           "mark Not Applicable in both or neither")
+        if modern and level < 3 and not marked and not any(
+                re.match(r"Use when\s*:\s*\S", _clean(line)) for line in doc.prose(span)):
+            errors.append(f"L{level} is applicable: add a 'Use when:' line saying which changes it suits")
 
     l0_span = doc.section(3, REQUIRED_H3_HEADINGS[0])
     l0_prose = doc.prose(l0_span) if l0_span is not None else []
@@ -468,34 +494,66 @@ def _check_levels(doc: _Document, errors: list[str]) -> None:
 
     l3_span = doc.section(3, REQUIRED_H3_HEADINGS[3])
     if l3_span is None:
-        return
+        return statuses
+    l3_statuses = statuses.get(3, [])
     # L3 counts as applicable if either the table or the subsection says so.
-    if (all(status in (None, "not applicable") for status in statuses.get(3, []))
+    if (all(status in (None, "not applicable") for status in l3_statuses)
             and _declares_not_applicable(doc, l3_span)):
-        return
+        return statuses
+    restricted = False
+    if modern:
+        marked = _declares(doc, l3_span, "restricted")
+        table = "restricted" in l3_statuses
+        if marked != table:
+            errors.append(f"L3: table status and '### {REQUIRED_H3_HEADINGS[3]}' disagree; "
+                          "mark Restricted in both or neither")
+        restricted = marked or table
     categories: list[str] = []
     reasons: list[str] = []
+    authorizations: list[str] = []
     for line in doc.prose(l3_span):
-        match = re.match(r"(reasonCategory|browserNotViableReason)\s*:(.*)$", _clean(line))
+        match = re.match(r"(reasonCategory|browserNotViableReason|computerUseAuthorized)\s*:(.*)$",
+                         _clean(line))
         if match:
             value = match.group(2).strip()
-            (categories if match.group(1) == "reasonCategory" else reasons).append(value)
+            {"reasonCategory": categories, "browserNotViableReason": reasons,
+             "computerUseAuthorized": authorizations}[match.group(1)].append(value)
     choices = ", ".join(VALID_DESKTOP_REASON_CATEGORIES)
-    if not categories:
+    if restricted:
+        if authorizations:
+            errors.append("L3 is Restricted: remove 'computerUseAuthorized:' or mark L3 Applicable")
+        if not (categories or reasons):
+            return statuses  # listing the unverifiable desktop surfaces is optional
+    elif not categories:
         errors.append(f"L3 is applicable: requires a 'reasonCategory:' line ({choices})")
     if any(c.rstrip(".") not in VALID_DESKTOP_REASON_CATEGORIES for c in categories):
         errors.append(f"L3 has an invalid reasonCategory; use one of: {choices}")
     filled = sum(1 for reason in reasons if reason)
     if not filled or filled != len(reasons) or filled != len(categories):
-        errors.append("L3 is applicable: each reasonCategory needs one non-empty 'browserNotViableReason:' line")
+        errors.append("L3: each reasonCategory needs one non-empty 'browserNotViableReason:' line")
+    if modern and not restricted and not any(_valid_date_prefix(a) for a in authorizations):
+        errors.append("L3 is Applicable: requires 'computerUseAuthorized: YYYY-MM-DD' recording the "
+                      "user's explicit opt-in; otherwise mark L3 Restricted")
+    return statuses
 
 
-def _confirmation_problem(level: int, remainder: str) -> str | None:
+def _valid_date_prefix(text: str) -> bool:
+    match = re.match(r"(\d{4}-\d{2}-\d{2})(?!\d)", text)
+    if not match:
+        return False
+    try:
+        datetime.date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    return True
+
+
+def _confirmation_problem(level: int, remainder: str, l3_restricted: bool = False) -> str | None:
     """Return why the text after 'L<n>' is not a usable confirmation record, or None."""
     entry = _CONFIRMATION.fullmatch(remainder.rstrip().rstrip("|").rstrip())
     if not entry or entry["revision"].lower() in _NOT_A_REVISION:
         return ("must read 'YYYY-MM-DD, <sha or branch>, <state> - <command or surface>' with state "
-                "confirmed, unconfirmed, not applicable, or FAILING baseline")
+                "confirmed, unconfirmed, not applicable, FAILING baseline, or restricted (L3)")
     try:
         datetime.date.fromisoformat(entry["date"])
     except ValueError:
@@ -505,10 +563,15 @@ def _confirmation_problem(level: int, remainder: str) -> str | None:
         return "must record the command or surface observed"
     if level == 0 and state == "not applicable":
         return "cannot be 'not applicable'; L0 is always required"
+    if state == "restricted" and not l3_restricted:
+        return ("can be 'restricted' only for L3 while its status is Restricted"
+                if level == 3 else "cannot be 'restricted'; only L3 can be restricted")
+    if level == 3 and l3_restricted and state != "restricted":
+        return "must be 'restricted' while L3 is Restricted"
     return None
 
 
-def _check_last_confirmed(doc: _Document, errors: list[str]) -> None:
+def _check_last_confirmed(doc: _Document, errors: list[str], l3_restricted: bool = False) -> None:
     span = doc.section(2, "Last Confirmed")
     if span is None:
         return
@@ -521,7 +584,7 @@ def _check_last_confirmed(doc: _Document, errors: list[str]) -> None:
         if level in seen:
             errors.append(f"Last Confirmed: duplicate L{level} line")
         seen.add(level)
-        problem = _confirmation_problem(level, match.group(2))
+        problem = _confirmation_problem(level, match.group(2), l3_restricted)
         if problem:
             errors.append(f"Last Confirmed: L{level} {problem}")
     errors.extend(f"Last Confirmed: missing L{level} line" for level in range(4) if level not in seen)
@@ -648,8 +711,13 @@ def check_verify_app(target: Path | str, current_version: str = CURRENT_SCHEMA_V
     result["foundVersion"] = _check_frontmatter(frontmatter, errors)
     doc = _Document(lines, body_start)
     _check_structure(doc, errors)
-    _check_levels(doc, errors)
-    _check_last_confirmed(doc, errors)
+    declared = parse_semver(result["foundVersion"] or "")
+    modern = declared is None or declared >= RESTRICTED_L3_SINCE
+    statuses = _check_levels(doc, errors, modern)
+    l3_span = doc.section(3, REQUIRED_H3_HEADINGS[3])
+    l3_restricted = modern and ("restricted" in statuses.get(3, []) or (
+        l3_span is not None and _declares(doc, l3_span, "restricted")))
+    _check_last_confirmed(doc, errors, l3_restricted)
     _check_placeholders(lines, doc.code, errors)
     _check_secrets(lines, errors)
     if errors:

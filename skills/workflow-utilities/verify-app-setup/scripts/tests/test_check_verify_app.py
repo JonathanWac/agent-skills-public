@@ -27,7 +27,7 @@ VALID_SKILL = """\
 name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Demo App
 metadata:
-  schema_version: "1.0.0"
+  schema_version: "1.1.0"
   generator: "verify-app-setup"
 ---
 
@@ -62,9 +62,13 @@ Pass when exit code is 0.
 
 Run `demo --help` and expect usage text.
 
+Use when: a change affects CLI output.
+
 ### Level 2: Browser Verification
 
 Open http://localhost:3000 and close the tab afterwards.
+
+Use when: a change is visible in the UI.
 
 ### Level 3: Native Desktop UI (Computer Use)
 
@@ -127,7 +131,7 @@ def assert_invalid(result: dict, needle: str) -> None:
 
 
 def test_public_constants():
-    assert mod.CURRENT_SCHEMA_VERSION == "1.0.0"
+    assert mod.CURRENT_SCHEMA_VERSION == "1.1.0"
     assert mod.VALID_DESKTOP_REASON_CATEGORIES == (
         "no-localhost-renderer", "os-level-ui", "native-shell-only", "external-auth-or-hardware",
     )
@@ -148,7 +152,7 @@ def test_valid_current_skill_passes_from_file_and_repo_root(tmp_path):
         assert_current(result)
         assert set(result) == RESULT_KEYS
         assert Path(result["path"]) == path
-        assert result["foundVersion"] == result["currentVersion"] == "1.0.0"
+        assert result["foundVersion"] == result["currentVersion"] == "1.1.0"
         assert result["breaking"] is False
         assert result["patchBehind"] is False
         assert result["upgradeHint"] is None
@@ -185,11 +189,11 @@ def test_handles_utf8_bom_and_crlf_line_endings(tmp_path):
         (edit("description: Use when verifying", "description: Verifies by verifying"), "description"),
         (edit("description: Use when verifying", "summary: Use when verifying"), "description"),
         (edit("against Demo App", "against Demo App " + "x" * 1000), "1024"),
-        (edit('  schema_version: "1.0.0"\n', ""), "schema_version"),
+        (edit('  schema_version: "1.1.0"\n', ""), "schema_version"),
         (edit('  generator: "verify-app-setup"\n', ""), "generator"),
         (edit('generator: "verify-app-setup"', 'generator: "someone-else"'), "generator"),
         (edit("name: verify-app\n", "name: verify-app\nthis is not yaml\n"), "frontmatter"),
-        (edit('schema_version: "1.0.0"', 'schema_version: "1.0.0'), "quote"),
+        (edit('schema_version: "1.1.0"', 'schema_version: "1.1.0'), "quote"),
         (edit("description: Use when verifying", "description: Use when: verifying"), "frontmatter"),
         (edit("name: verify-app\n", "name: verify-app\nname: verify-app\n"), "duplicate"),
     ],
@@ -200,7 +204,7 @@ def test_frontmatter_validation_rules(tmp_path, text, needle):
 
 def test_frontmatter_accepts_quoted_values_and_extra_keys(tmp_path):
     text = edit("name: verify-app", "name: 'verify-app'\nallowed-tools:\n  - Bash")
-    text = edit('schema_version: "1.0.0"', "schema_version: 1.0.0", text)
+    text = edit('schema_version: "1.1.0"', "schema_version: 1.1.0", text)
     assert_current(check(tmp_path, text))
 
 
@@ -224,7 +228,7 @@ def swap(first: str, second: str) -> str:
             edit("### Level 2: Browser Verification", "## Extra\n\n### Level 2: Browser Verification"),
             "Level 2: Browser Verification",
         ),
-        (edit("Run `demo --help` and expect usage text.\n", ""), "empty"),
+        (edit("Run `demo --help` and expect usage text.\n\nUse when: a change affects CLI output.\n", ""), "empty"),
         (VALID_SKILL + "\n## Last Confirmed\n", "duplicate"),
     ],
 )
@@ -301,8 +305,12 @@ def test_l0_baseline_missing_with_gap_is_accepted(tmp_path, gap):
     assert_current(check(tmp_path, baseline_missing(gap)))
 
 
-def l3_applicable(body: str) -> str:
-    return edit(L3_BODY, body, edit(L3_ROW, L3_APPLICABLE_ROW))
+L3_AUTHORIZED = "computerUseAuthorized: 2026-01-15 - user asked for computer use during verify-app-setup"
+
+
+def l3_applicable(body: str, authorized: bool = True) -> str:
+    extra = f"\n\n{L3_AUTHORIZED}" if authorized else ""
+    return edit(L3_BODY, body + extra, edit(L3_ROW, L3_APPLICABLE_ROW))
 
 
 @pytest.mark.parametrize("category", mod.VALID_DESKTOP_REASON_CATEGORIES)
@@ -687,7 +695,7 @@ def test_metadata_accepts_string_yaml_values(tmp_path, raw):
 
 
 def test_metadata_unquoted_numeric_schema_version_is_not_a_string(tmp_path):
-    text = edit('schema_version: "1.0.0"', "schema_version: 1.0")
+    text = edit('schema_version: "1.1.0"', "schema_version: 1.0")
     assert_invalid(check(tmp_path, text), "metadata value 'schema_version' must be a string")
 
 
@@ -711,7 +719,7 @@ def test_parse_semver():
     ],
 )
 def test_semver_comparison_matrix(tmp_path, found, current, status, code, breaking, patch_behind):
-    text = edit('schema_version: "1.0.0"', f'schema_version: "{found}"')
+    text = edit('schema_version: "1.1.0"', f'schema_version: "{found}"')
     result = check(tmp_path, text, current_version=current)
     assert (result["status"], result["exitCode"]) == (status, code), result
     assert result["breaking"] is breaking
@@ -743,7 +751,7 @@ def test_cli_json_and_exit_codes(tmp_path):
     write_skill(invalid, add_prose("TBD"))
     cases = [
         ([valid], 0, "CURRENT"),
-        ([valid, "--current-version", "1.1.0"], 2, "OUTDATED"),
+        ([valid, "--current-version", "1.2.0"], 2, "OUTDATED"),
         ([invalid], 1, "INVALID"),
         ([tmp_path / "missing"], 1, "MISSING"),
     ]
@@ -813,11 +821,11 @@ def skill_step(number: int) -> str:
 
 @pytest.mark.parametrize("extra, status", [("", "CURRENT"), ("TBD", "INVALID")])
 def test_json_reports_newer_found_version_for_comparison(tmp_path, extra, status):
-    text = edit('schema_version: "1.0.0"', 'schema_version: "2.0.0"', add_prose(extra))
+    text = edit('schema_version: "1.1.0"', 'schema_version: "2.0.0"', add_prose(extra))
     write_skill(tmp_path, text)
     payload = json.loads(run_cli(tmp_path, "--json").stdout)
     assert payload["status"] == status
-    assert (payload["foundVersion"], payload["currentVersion"]) == ("2.0.0", "1.0.0")
+    assert (payload["foundVersion"], payload["currentVersion"]) == ("2.0.0", "1.1.0")
 
 
 def test_skill_detect_mode_compares_versions_and_stops_on_newer():
@@ -886,7 +894,7 @@ def test_not_applicable_table_row_rejects_applicable_procedure(tmp_path, level):
 
 
 @pytest.mark.parametrize("level", LIVE_LEVELS)
-@pytest.mark.parametrize("status", ["Applicable", "Required"])
+@pytest.mark.parametrize("status", ["Applicable", "Required", "Restricted"])
 def test_not_applicable_procedure_rejects_applicable_table_row(tmp_path, level, status):
     row, _, body = LIVE_LEVELS[level]
     text = edit(row, row.replace("| Applicable |", f"| {status} |"))
@@ -1220,3 +1228,122 @@ def test_schema_provenance_relevance_covers_verify_app_edits():
     for needle in ("solely to `## Last Confirmed`", "unrelated", "HEAD does not contain"):
         assert needle in ignored, needle
     assert "cannot rule out counts as relevant" in guidance
+
+
+# --- 1.1.0: L3 restricted by default, L1/L2 as a reference with "Use when:" --
+
+L3_RESTRICTED_ROW = "| L3 (Desktop Computer Use) | Restricted | tray menu |"
+L3_RESTRICTED_BODY = "Restricted - computer use is not authorized for this project."
+L3_LINE = "- L3: 2026-01-15, main, not applicable - web only"
+L3_RESTRICTED_LINE = "- L3: 2026-01-15, main, restricted - computer use not authorized"
+
+
+def l3_restricted(body: str = L3_RESTRICTED_BODY, line: str = L3_RESTRICTED_LINE) -> str:
+    return edit(L3_LINE, line, edit(L3_BODY, body, edit(L3_ROW, L3_RESTRICTED_ROW)))
+
+
+def as_version(text: str, version: str) -> str:
+    return edit('schema_version: "1.1.0"', f'schema_version: "{version}"', text)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [L3_RESTRICTED_BODY,
+     L3_RESTRICTED_BODY + "\n\nUnverifiable surfaces:\n\n" + GOOD_L3,
+     "**Restricted** - no computer use; report tray changes as unverified."],
+)
+def test_l3_restricted_is_accepted_with_or_without_surfaces(tmp_path, body):
+    assert_current(check(tmp_path, l3_restricted(body)))
+
+
+@pytest.mark.parametrize(
+    "text, needle",
+    [
+        (edit(L3_ROW, L3_RESTRICTED_ROW, edit(L3_LINE, L3_RESTRICTED_LINE)), "disagree"),
+        (edit(L3_BODY, L3_RESTRICTED_BODY, edit(L3_LINE, L3_RESTRICTED_LINE)), "disagree"),
+        (l3_restricted(line="- L3: 2026-01-15, main, unconfirmed - not run"), "must be 'restricted'"),
+        (l3_restricted(L3_RESTRICTED_BODY + "\n\n" + L3_AUTHORIZED), "computerUseAuthorized"),
+        (l3_restricted(L3_RESTRICTED_BODY + "\n\nreasonCategory: convenience\nbrowserNotViableReason: easier"),
+         "reasonCategory"),
+        (l3_restricted(L3_RESTRICTED_BODY + "\n\nreasonCategory: os-level-ui"), "browserNotViableReason"),
+        (edit(L3_LINE, L3_RESTRICTED_LINE), "only for L3 while its status is Restricted"),
+        (edit("main, unconfirmed - `demo --help`", "main, restricted - `demo --help`"), "only L3"),
+    ],
+)
+def test_l3_restricted_rules(tmp_path, text, needle):
+    assert_invalid(check(tmp_path, text), needle)
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    ["", "computerUseAuthorized:", "computerUseAuthorized: yes", "computerUseAuthorized: 2026-13-40 user",
+     hidden(L3_AUTHORIZED)],
+)
+def test_l3_applicable_requires_explicit_user_authorization(tmp_path, authorization):
+    text = l3_applicable(GOOD_L3 + "\n\n" + authorization, authorized=False)
+    assert_invalid(check(tmp_path, text), "computerUseAuthorized")
+
+
+def test_l3_applicable_with_authorization_is_accepted(tmp_path):
+    assert_current(check(tmp_path, l3_applicable(GOOD_L3)))
+
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_l1_l2_required_status_is_retired(tmp_path, level):
+    row = LIVE_LEVELS[level][0]
+    text = edit(row, row.replace("| Applicable |", "| Required |"))
+    assert_invalid(check(tmp_path, text), f"L{level} status must be 'Applicable' or 'Not Applicable'")
+
+
+@pytest.mark.parametrize(
+    "level, line",
+    [(1, "Use when: a change affects CLI output."), (2, "Use when: a change is visible in the UI.")],
+)
+def test_applicable_l1_l2_need_use_when_line(tmp_path, level, line):
+    assert_invalid(check(tmp_path, edit(line + "\n", "")), f"L{level} is applicable: add a 'Use when:'")
+    assert_invalid(check(tmp_path, edit(line, hidden(line))), "Use when")
+
+
+@pytest.mark.parametrize("level", LIVE_LEVELS)
+def test_not_applicable_l1_l2_need_no_use_when_line(tmp_path, level):
+    row, na_row, body = LIVE_LEVELS[level]
+    use_when = {1: "Use when: a change affects CLI output.", 2: "Use when: a change is visible in the UI."}[level]
+    text = edit(body, NOT_APPLICABLE_BODY, edit(row, na_row, edit(use_when + "\n", "")))
+    assert_current(check(tmp_path, text))
+
+
+def legacy_1_0_0() -> str:
+    """A valid 1.0.0 file: L2 Required, L3 Applicable without authorization, no Use when."""
+    text = as_version(VALID_SKILL, "1.0.0")
+    text = edit("\nUse when: a change affects CLI output.\n", "", text)
+    text = edit("\nUse when: a change is visible in the UI.\n", "", text)
+    text = edit("| L2 (Browser) | Applicable |", "| L2 (Browser) | Required |", text)
+    return edit(L3_BODY, GOOD_L3, edit(L3_ROW, L3_APPLICABLE_ROW, text))
+
+
+def test_1_0_0_file_keeps_old_rules_and_reports_outdated_not_breaking(tmp_path):
+    result = check(tmp_path, legacy_1_0_0())
+    assert (result["status"], result["exitCode"]) == ("OUTDATED", 2), result
+    assert result["breaking"] is False and result["errors"] == []
+
+
+def test_1_0_0_file_cannot_use_restricted(tmp_path):
+    assert_invalid(check(tmp_path, as_version(l3_restricted(), "1.0.0")), "L3 status must be")
+
+
+def test_same_legacy_content_declared_1_1_0_is_invalid(tmp_path):
+    result = check(tmp_path, edit('schema_version: "1.0.0"', 'schema_version: "1.1.0"', legacy_1_0_0()))
+    assert result["status"] == "INVALID"
+    joined = "\n".join(result["errors"])
+    for needle in ("Use when", "L2 status must be", "computerUseAuthorized"):
+        assert needle in joined, needle
+
+
+def test_skill_defaults_l3_to_restricted_and_frames_playbook_as_reference():
+    skill = read_skill_doc("SKILL.md")
+    for needle in ("`Restricted`", "explicitly", "computerUseAuthorized", "Use when:",
+                   "lowest level", "not a checklist"):
+        assert needle in skill, needle
+    schema = read_skill_doc("references/verify-app-schema.md")
+    for needle in ("`Restricted`", "computerUseAuthorized", "Use when:", "restricted"):
+        assert needle in schema, needle

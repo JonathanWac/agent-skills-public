@@ -1,6 +1,6 @@
 # verify-app Schema
 
-Schema Version: `1.0.0`
+Schema Version: `1.1.0`
 
 Contract for `<repo-root>/.agents/skills/verify-app/SKILL.md`, the only project path. Do not mirror, copy, or link it into `.claude/skills/`, `.cursor/skills/`, or any other harness folder.
 
@@ -12,14 +12,20 @@ Exact spellings below are checked by `scripts/check-verify-app.py`. Start from t
 | --- | --- |
 | `name` | `verify-app` |
 | `description` | Starts with `Use when`; names triggers, not workflow. Example: `Use when verifying code changes, writing verification plans, or running L0-L3 checks against Acme API` |
-| `metadata.schema_version` | `"1.0.0"` (quoted string) |
+| `metadata.schema_version` | `"1.1.0"` (quoted string) |
 | `metadata.generator` | `"verify-app-setup"` |
 
 At most 1024 characters. Every `metadata` value is a string. An unquoted value must not contain `: `.
 
 ## Headings
 
-One `# Verify <Project Name>` title with 1–2 sentences naming the app and the levels that apply, then these headings, spelled exactly and in this order:
+One `# Verify <Project Name>` title, then a short intro that names the app and the levels that apply, and says how to use the playbook:
+
+- It is a reference, not a checklist: choose the lowest level that proves the change and run only the steps that change needs.
+- L0 runs under every change (at least the subset relevant to it).
+- A `Restricted` level must not be used. If a change can only be checked there, report it as unverified and ask the user.
+
+Then these headings, spelled exactly and in this order:
 
 1. `## Verification Levels`
 2. `## Launch, Reuse & Readiness`
@@ -40,29 +46,42 @@ A table with columns `Level | Status | Primary entrypoint` and exactly one row e
 
 | Level | Meaning | Allowed status |
 | --- | --- | --- |
-| L0 | Unit tests, typecheck, lint, build; runs on every change | `Required`, `Required — Baseline Missing` |
-| L1 | The real app through CLI, scripts, or local API calls | `Applicable`, `Required`, `Not Applicable` |
-| L2 | Localhost UI through browser automation | `Applicable`, `Required`, `Not Applicable` |
-| L3 | Native desktop UI through computer use; last resort | `Applicable`, `Required`, `Not Applicable` |
+| L0 | Unit tests, typecheck, lint, build; the relevant subset runs on every change | `Required`, `Required — Baseline Missing` |
+| L1 | The real app, launched and driven through CLI, scripts, or local API calls | `Applicable`, `Not Applicable` |
+| L2 | The real app, launched for localhost access and driven through browser automation | `Applicable`, `Not Applicable` |
+| L3 | Native desktop UI through computer use; last resort | `Restricted` (default), `Applicable`, `Not Applicable` |
 
-Verify each behavior at the lowest viable level among L1–L3. L0 runs underneath all of them.
+Verify each behavior at the lowest viable level among L1–L3. L0 runs underneath all of them. L1 and L2 are never `Required`: they describe what an agent can do, and the `Use when:` line says when it suits.
+
+**L3 is `Restricted` unless the user explicitly authorizes computer use** while running `verify-app-setup`. Desktop-only surfaces, a request for UI verification, or a browser failure do not authorize it. `Not Applicable` means the app has no desktop shell at all.
 
 ## Section Contents
 
 **Launch, Reuse & Readiness:** already-running check (reuse a healthy server instead of starting a second one), cold-launch commands, working directory, required env var names, ports, readiness signal, typical wait. A library or one-shot CLI states `No persistent server required`.
 
-**Level 0:** exact test, lint, typecheck, and build commands with pass criteria. L0 is never `Not Applicable`. If the repository has no deterministic check at all, use status `Required — Baseline Missing` and add a line starting `Gap:` that names the check to add first. Never invent a command.
+**Level 0:** exact test, lint, typecheck, and build commands with pass criteria, plus how to run a narrower set (one file, package, or changed files) when that is enough. L0 is never `Not Applicable`. If the repository has no deterministic check at all, use status `Required — Baseline Missing` and add a line starting `Gap:` that names the check to add first. Never invent a command.
 
-**Level 1 and Level 2:** exact commands or localhost URLs, preferred smoke flows, expected output or visuals, browser tab cleanup. An inapplicable level keeps its heading, and its text starts `Not Applicable` followed by the reason. The table status and this text must agree: `Not Applicable` in both or in neither.
+**Level 1 and Level 2:** written as **start → exercise → check**, with a `Use when:` line:
 
-**Level 3:** the table status and this text must agree. Either the text starts `Not Applicable` with the reason, or it gives, for each desktop-only surface, one pair of lines:
+- **Start:** how to launch or reuse the app for this level: for L1, so the agent can call it from a CLI, script, or local API; for L2, so a browser can reach its UI (exact port, host, and any isolation from other running copies). Linking to `## Launch, Reuse & Readiness` is enough when it already says this.
+- **Exercise:** for L1, exact commands or requests; for L2, the localhost URL and how to drive and inspect the UI.
+- **Check:** expected output or visuals, then cleanup such as closing browser tabs this run opened.
+- `Use when: <which changes this level suits>`, for example `Use when: a change is visible in the UI`. Required for an applicable L1 or L2.
+
+Flows are examples to adapt, not steps to repeat on every change. An inapplicable level keeps its heading, and its text starts `Not Applicable` followed by the reason. The table status and this text must agree: `Not Applicable` in both or in neither.
+
+**Level 3:** the table status and this text must agree on one of three forms.
+
+- **`Restricted`** (default): the text starts `Restricted` and says computer use is not authorized. It may list desktop-only surfaces with the `reasonCategory` / `browserNotViableReason` pairs below, so agents know what they cannot verify. No `computerUseAuthorized:` line.
+- **`Not Applicable`**: the text starts `Not Applicable` with the reason, such as no native shell.
+- **`Applicable`**: only after the user explicitly opted in. A line `computerUseAuthorized: YYYY-MM-DD - <what the user asked for>`, plus, for each desktop-only surface, one pair of lines:
 
 ```text
 reasonCategory: os-level-ui
 browserNotViableReason: The tray menu is drawn by the operating system.
 ```
 
-Valid `reasonCategory` values: `no-localhost-renderer`, `os-level-ui`, `native-shell-only`, `external-auth-or-hardware`. Browser tool failures, a stopped server, an unknown port, convenience, and model preference are not reasons. Add safe interaction steps and the two-touchpoint permission gate: plan approval only plans desktop checks, and each computer-use dispatch also needs a just-in-time `Allow now`.
+Valid `reasonCategory` values: `no-localhost-renderer`, `os-level-ui`, `native-shell-only`, `external-auth-or-hardware`. Browser tool failures, a stopped server, an unknown port, convenience, and model preference are not reasons. An `Applicable` L3 also gives safe interaction steps and the two-touchpoint permission gate: plan approval only plans desktop checks, and each computer-use dispatch also needs a just-in-time `Allow now`.
 
 **Fixtures, Test Identity & Data Boundaries:** test account or profile names, seed and reset commands, safe directories and databases, protected user data.
 
@@ -82,13 +101,14 @@ Exactly one line each for L0, L1, L2, L3:
 | --- | --- |
 | date | A real `YYYY-MM-DD` date: when the state was observed or, if never run, recorded |
 | revision | One token without spaces, commas, semicolons, or pipes. New observations follow [Revision Provenance](#revision-provenance); a branch name in an older record stays valid |
-| state | `confirmed`, `unconfirmed`, `not applicable`, or `FAILING baseline` |
+| state | `confirmed`, `unconfirmed`, `not applicable`, `FAILING baseline`, or `restricted` (L3 only) |
 | detail | The command or surface observed. Required for `confirmed` and `FAILING baseline`; add a short note on the others |
 
 - `confirmed`: that level was run on that date and passed; the revision says what code state was run.
 - `FAILING baseline`: it was run and failed before any change by the runner; summarize the failure.
 - `unconfirmed`: documented or imported from a legacy map but not observed, or changed since it was observed.
 - `not applicable`: the level does not apply. Never valid for L0; use `unconfirmed` for a missing baseline.
+- `restricted`: L3 is `Restricted`. Required exactly when it is, and valid for no other level.
 
 One level's evidence never confirms another.
 
@@ -130,7 +150,7 @@ The state stays what was observed. A token other than a bare SHA names no commit
 | --- | --- |
 | Launch & Reuse, Readiness signal | Launch, Reuse & Readiness |
 | Base Surfaces, Feature Surfaces | Level 1 and Level 2 procedures |
-| Surface viability: `rung 1` / `rung 2` | Level 2 / Level 3 (`rung 2` also needs a `reasonCategory`; ask if unclear) |
+| Surface viability: `rung 1` / `rung 2` | Level 2 / Level 3. A `rung 2` surface goes under a `Restricted` L3 with its `reasonCategory` unless the user explicitly authorizes computer use |
 | Fixtures and test identity | Fixtures, Test Identity & Data Boundaries |
 | Observation methods, Cleanup | Observation & Cleanup |
 | Last confirmed | Not per level. Levels you did not run are `unconfirmed`; cite the old date and revision in the detail |
@@ -147,13 +167,15 @@ A web app with a CLI. Its commands, ports, and dates are illustrative.
 name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Taskboard
 metadata:
-  schema_version: "1.0.0"
+  schema_version: "1.1.0"
   generator: "verify-app-setup"
 ---
 
 # Verify Taskboard
 
-Taskboard is a task tracker with a CLI, an HTTP API, and a web frontend. L0, L1, and L2 apply.
+Taskboard is a task tracker with a CLI, an HTTP API, a web frontend, and a small desktop tray helper. L0, L1, and L2 apply; L3 is restricted.
+
+This is a reference, not a checklist. Run the L0 checks relevant to your change, then choose the lowest level that proves it and run only what that change needs. Do not use computer use: L3 is restricted, so report a tray-only change as unverified and ask the user.
 
 ## Verification Levels
 
@@ -162,7 +184,7 @@ Taskboard is a task tracker with a CLI, an HTTP API, and a web frontend. L0, L1,
 | L0 (Unit) | Required | `npm test` plus lint, typecheck, build |
 | L1 (CLI) | Applicable | `node bin/taskboard.js` and the API on port 3001 |
 | L2 (Browser) | Applicable | http://localhost:5173 |
-| L3 (Desktop Computer Use) | Not Applicable | no native shell |
+| L3 (Desktop Computer Use) | Restricted | tray helper; computer use not authorized |
 
 ## Launch, Reuse & Readiness
 
@@ -184,9 +206,15 @@ npm run typecheck
 npm run build
 ```
 
-Pass when every command exits 0.
+Pass when every command exits 0. For a narrow change, `npx vitest run <path>` on the touched files is enough before the full gate.
 
 ### Level 1: CLI Verification
+
+Use when: a change affects the CLI, the API, or stored data.
+
+Start: reuse or launch the API as in Launch, Reuse & Readiness; the CLI talks to it on port 3001.
+
+Exercise, for example:
 
 ```bash
 node bin/taskboard.js --help
@@ -194,18 +222,28 @@ node bin/taskboard.js list --json
 curl -fsS -H "Authorization: Bearer $TASKBOARD_TOKEN" http://localhost:3001/api/tasks
 ```
 
-Help prints usage. `list --json` prints a JSON array. The API call returns 200 with the same task titles.
+Check: help prints usage, `list --json` prints a JSON array, and the API call returns 200 with the same task titles.
 
 ### Level 2: Browser Verification
 
+Use when: a change is visible in the web UI.
+
+Start: reuse or launch `npm run dev`; the UI is served at http://localhost:5173.
+
+Exercise, for example:
+
 1. Open http://localhost:5173/tasks.
 2. Create a task named `verify-smoke`, reload, and confirm it is still listed.
-3. Inspect the rendered page for layout breakage and check the console for errors.
-4. Delete the task and close the tab you opened.
+3. Drive whichever route your change touched.
+
+Check: no layout breakage and no console errors. Delete test tasks and close the tab you opened.
 
 ### Level 3: Native Desktop UI (Computer Use)
 
-Not Applicable - web and CLI only, with no native shell or OS-level UI.
+Restricted - computer use is not authorized for this project. These surfaces cannot be verified by an agent:
+
+reasonCategory: os-level-ui
+browserNotViableReason: The tray menu is drawn by the operating system.
 
 ## Fixtures, Test Identity & Data Boundaries
 
@@ -226,6 +264,6 @@ Not Applicable - web and CLI only, with no native shell or OS-level UI.
 - L0: 2026-01-15, 3f9c2ab, confirmed - `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` exited 0
 - L1: 2026-01-15, 3f9c2ab, confirmed - `node bin/taskboard.js --help` printed usage; `GET /api/health` returned 200
 - L2: 2026-01-15, 3f9c2ab, unconfirmed - http://localhost:5173/tasks documented, not driven yet
-- L3: 2026-01-15, 3f9c2ab, not applicable - no native shell
+- L3: 2026-01-15, 3f9c2ab, restricted - computer use not authorized
 ````
 <!-- verify-app-example:end -->
