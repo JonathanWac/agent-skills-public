@@ -28,6 +28,8 @@ git diff --cached --stat
 git log -8 --oneline
 ```
 
+Also read the effective author identity for this repository with `git var GIT_AUTHOR_IDENT`. This resolves the identity Git will use for a commit, including environment overrides. Show the author name and email in the plan. If Git cannot resolve the identity, report that output or error explicitly; do not guess or change Git configuration.
+
 Then read enough of `git diff`, `git diff --cached`, and untracked file contents to know **why** each path changed. Path + `--stat` is enough when intent is obvious; open the full diff when it is not.
 
 Cover **staged + unstaged + untracked** as one pool. Respect an existing staged set only when it already matches one coherent group; otherwise include those paths in the plan instead of committing them early.
@@ -70,6 +72,7 @@ Output **exactly** this structure, then stop. Do not run `git add` or `git commi
 # Commit plan
 
 Branch: <branch>  Base: <short sha>
+Commit author: <name> <<email>>
 Pending: N files (staged a / unstaged b / untracked c)
 
 ## Groups
