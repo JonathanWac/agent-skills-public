@@ -1,0 +1,882 @@
+from __future__ import annotations
+
+from typing import Any
+
+from store import TeamBoardError, TeamStore
+
+WAVE_ROLES = frozenset({"explorer", "builder", "integrator", "reviewer", "verifier"})
+WAVE_REQUIRED_ROLES = frozenset({"builder", "integrator", "reviewer"})
+VALID_REGISTER_ROLES = frozenset({"senior-engineer"}) | WAVE_ROLES
+VALID_UPDATE_STATUSES = frozenset({"active", "working", "ready", "blocked", "done", "failed"})
+VALID_ISSUE_SEVERITIES = frozenset({"minor", "edge-case", "polish", "tech-debt"})
+VALID_ISSUE_STATUSES = frozenset({"open", "fixed", "accepted-risk", "wontfix"})
+VALID_WAVE_ACTIONS = frozenset(
+    {
+        "open-wave",
+        "start-integration",
+        "start-review",
+        "reset-wave",
+        "start-cleanup",
+        "start-verify",
+        "complete-run",
+        "abort-run",
+    }
+)
+
+PO_TO_SE_KINDS = frozenset({"handoff", "product-answer", "redirect"})
+SE_TO_PO_KINDS = frozenset({"product-question", "wave-update", "final-report", "blocker"})
+SE_TO_WORKER_KINDS = frozenset({"handoff", "tech-answer", "directive", "arbitration"})
+WORKER_TO_SE_KINDS = frozenset({"tech-question", "handoff", "fix-ready", "dispute", "blocker"})
+TERMINAL_STAGES = frozenset({"completed", "aborted"})
+
+
+def _ensure_run_open(run: dict[str, Any]) -> None:
+    if run["waveStage"] in TERMINAL_STAGES:
+        raise TeamBoardError(
+            "run_closed",
+            f"Run '{run['runId']}' is already in terminal stage '{run['waveStage']}' and cannot be mutated.",
+        )
+
+
+class TeamPolicy:
+    def __init__(self, store: TeamStore) -> None:
+        self.store = store
+
+    def register_member(
+        self,
+        *,
+        run_id: str,
+        actor_member_id: str,
+        role: str,
+        model: str,
+        thread_id: str | None = None,
+        wave_number: int | None = None,
+        member_id: str | None = None,
+        branch: str | None = None,
+        owned_paths: list[str] | None = None,
+        task_summary: str | None = None,
+    ) -> dict[str, Any]:
+        if role not in VALID_REGISTER_ROLES:
+            raise TeamBoardError(
+                "invalid_argument",
+                f"Role '{role}' is not valid for registration. Valid roles: {sorted(VALID_REGISTER_ROLES)}.",
+            )
+        clean_thread_id = (thread_id or "").strip()
+        with self.store.transaction() as conn:
+            run = self.store.get_run(run_id, conn=conn)
+            _ensure_run_open(run)
+            actor = self.store.get_member(run_id, actor_member_id, conn=conn)
+            if actor["status"] in {"retired", "failed"}:
+                raise TeamBoardError(
+                    "retired" if actor["status"] == "retired" else "forbidden",
+                    f"Actor '{actor_member_id}' has status '{actor['status']}' and cannot register members.",
+                )
+
+            actor_role = actor["role"]
+            if actor_role == "product-owner":
+                if role != "senior-engineer":
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"product-owner may only register 'senior-engineer' (attempted '{role}'). "
+                        "Wave roles must be registered by senior-engineer.",
+                    )
+            elif actor_role == "senior-engineer":
+                if role not in WAVE_ROLES:
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"senior-engineer may only register wave/support roles (attempted '{role}').",
+                    )
+            else:
+                raise TeamBoardError(
+                    "forbidden",
+                    f"Role '{actor_role}' is not authorized to register team members.",
+                )
+
+            if role in WAVE_REQUIRED_ROLES and (wave_number is None or int(wave_number) < 1):
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Role '{role}' requires a positive waveNumber (>= 1).",
+                )
+
+            # Bind threadId onto an already pre-registered member without double-counting caps
+            if member_id:
+                existing = self.store.find_member(run_id, member_id, conn=conn)
+                if existing is not None:
+                    if existing["status"] == "retired":
+                        raise TeamBoardError(
+                            "retired",
+                            f"Member '{member_id}' is retired and cannot be updated.",
+                        )
+                    if existing["status"] == "failed":
+                        raise TeamBoardError(
+                            "conflict",
+                            f"Member '{member_id}' has status 'failed' and cannot be bound; register a new memberId.",
+                        )
+                    if existing["role"] != role:
+                        raise TeamBoardError(
+                            "conflict",
+                            f"Member '{member_id}' already exists with role '{existing['role']}' (attempted '{role}').",
+                        )
+                    if wave_number is not None and existing["waveNumber"] != int(wave_number):
+                        raise TeamBoardError(
+                            "conflict",
+                            f"Member '{member_id}' belongs to wave {existing['waveNumber']} (attempted wave {wave_number}).",
+                        )
+                    if (existing["threadId"] or "").strip():
+                        raise TeamBoardError(
+                            "conflict",
+                            f"Member '{member_id}' already exists in run '{run_id}'.",
+                        )
+                    if not clean_thread_id:
+                        raise TeamBoardError(
+                            "conflict",
+                            f"Member '{member_id}' is already pre-registered in run '{run_id}'; provide a non-empty threadId to bind it.",
+                        )
+                    return self.store.bind_member_thread(
+                        run_id=run_id,
+                        member_id=member_id,
+                        thread_id=clean_thread_id,
+                        model=model,
+                        branch=branch,
+                        owned_paths=owned_paths,
+                        task_summary=task_summary,
+                        conn=conn,
+                    )
+
+            if actor_role == "product-owner":
+                existing_se = self.store.find_active_member_by_role(run_id, "senior-engineer", conn=conn)
+                if existing_se is not None:
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Run '{run_id}' already has an active senior-engineer ('{existing_se['memberId']}'). "
+                        "Only one persistent senior-engineer is allowed.",
+                    )
+
+            if role == "reviewer":
+                assert wave_number is not None
+                existing_reviewers = [
+                    m
+                    for m in self.store.list_members(
+                        run_id,
+                        include_retired=True,
+                        wave_number=int(wave_number),
+                        conn=conn,
+                    )
+                    if m["role"] == "reviewer" and m["status"] != "failed"
+                ]
+                max_passes = int(run["maxPeerReviewRounds"]) + 1
+                if len(existing_reviewers) >= max_passes:
+                    raise TeamBoardError(
+                        "round_cap_exceeded",
+                        f"Wave {wave_number} already registered {len(existing_reviewers)} reviewer pass(es) "
+                        f"(cap {max_passes} for maxPeerReviewRounds={run['maxPeerReviewRounds']}). "
+                        "escalateTo: senior-engineer.",
+                    )
+
+            initial_status = "working" if role == "builder" else "active"
+            return self.store.register_member(
+                run_id=run_id,
+                role=role,
+                thread_id=clean_thread_id,
+                model=model,
+                wave_number=int(wave_number) if wave_number is not None else None,
+                member_id=member_id,
+                branch=branch,
+                owned_paths=owned_paths,
+                task_summary=task_summary,
+                status=initial_status,
+                conn=conn,
+            )
+
+    def update_member(
+        self,
+        *,
+        run_id: str,
+        member_id: str,
+        status: str,
+        branch: str | None = None,
+        head_sha: str | None = None,
+        handoff_note: str | None = None,
+    ) -> dict[str, Any]:
+        if status not in VALID_UPDATE_STATUSES:
+            raise TeamBoardError(
+                "invalid_argument",
+                f"Invalid status '{status}'. Valid statuses: {sorted(VALID_UPDATE_STATUSES)}.",
+            )
+        with self.store.transaction() as conn:
+            run = self.store.get_run(run_id, conn=conn)
+            _ensure_run_open(run)
+            member = self.store.get_member(run_id, member_id, conn=conn)
+            if member["status"] == "retired":
+                raise TeamBoardError(
+                    "retired",
+                    f"Member '{member_id}' is retired (wave was reset) and cannot be updated.",
+                )
+            if member["status"] == "failed":
+                raise TeamBoardError(
+                    "conflict",
+                    f"Member '{member_id}' has status 'failed' and cannot be updated.",
+                )
+            return self.store.update_member(
+                run_id=run_id,
+                member_id=member_id,
+                status=status,
+                branch=branch,
+                head_sha=head_sha,
+                handoff_note=handoff_note,
+                conn=conn,
+            )
+
+    def record_decision(
+        self,
+        *,
+        run_id: str,
+        author_member_id: str,
+        topic: str,
+        decision: str,
+        wave_number: int | None = None,
+        affects_paths: list[str] | None = None,
+    ) -> dict[str, Any]:
+        with self.store.transaction() as conn:
+            run = self.store.get_run(run_id, conn=conn)
+            _ensure_run_open(run)
+            author = self.store.get_member(run_id, author_member_id, conn=conn)
+            if author["status"] == "retired":
+                raise TeamBoardError(
+                    "retired",
+                    f"Member '{author_member_id}' is retired and cannot record decisions.",
+                )
+            effective_wave = wave_number if wave_number is not None else author["waveNumber"]
+            return self.store.record_decision(
+                run_id=run_id,
+                author_member_id=author_member_id,
+                topic=topic,
+                decision=decision,
+                wave_number=effective_wave,
+                affects_paths=affects_paths,
+                conn=conn,
+            )
+
+    def prepare_message(
+        self,
+        *,
+        run_id: str,
+        from_member_id: str,
+        kind: str,
+        summary: str,
+        to_member_id: str | None = None,
+        to_role: str | None = None,
+        details: str | None = None,
+    ) -> dict[str, Any]:
+        if not to_member_id and not to_role:
+            raise TeamBoardError(
+                "invalid_argument",
+                "Either toMemberId or toRole must be specified.",
+            )
+
+        with self.store.transaction() as conn:
+            run = self.store.get_run(run_id, conn=conn)
+            sender = self.store.get_member(run_id, from_member_id, conn=conn)
+            wave_num = sender["waveNumber"] if sender["waveNumber"] is not None else run["currentWave"]
+
+            def reject(reason: str, target_id: str | None = None) -> dict[str, Any]:
+                msg = self.store.log_message(
+                    run_id=run_id,
+                    wave_number=wave_num,
+                    from_member_id=from_member_id,
+                    to_member_id=target_id,
+                    kind=kind,
+                    summary=summary,
+                    details=details,
+                    allowed=False,
+                    rejection_reason=reason,
+                    conn=conn,
+                )
+                return {
+                    "allowed": False,
+                    "messageId": msg["messageId"],
+                    "escalateTo": "senior-engineer",
+                    "reason": reason,
+                }
+
+            if run["waveStage"] in TERMINAL_STAGES:
+                allow_post_complete_final_report = (
+                    run["waveStage"] == "completed"
+                    and sender["role"] == "senior-engineer"
+                    and kind == "final-report"
+                    and (to_role == "product-owner" or (to_member_id is not None and not to_role))
+                )
+                if not allow_post_complete_final_report:
+                    return reject(
+                        f"Run '{run_id}' is already in terminal stage '{run['waveStage']}' and no longer accepts messages."
+                    )
+
+            if sender["status"] == "retired":
+                return reject(
+                    f"Sender '{from_member_id}' is retired (wave was reset) and cannot send messages."
+                )
+            if sender["status"] == "failed":
+                return reject(
+                    f"Sender '{from_member_id}' has status 'failed' and cannot send messages."
+                )
+
+            if to_role == "reviewer" and not to_member_id:
+                return reject(
+                    "Direct t3_thread_send to a reviewer is forbidden; re-checks must be dispatched "
+                    "as a fresh reviewer-passN via delegate_task by senior-engineer."
+                )
+
+            if to_member_id:
+                target = self.store.get_member(run_id, to_member_id, conn=conn)
+            else:
+                assert to_role is not None
+                if to_role in {"product-owner", "senior-engineer"}:
+                    target = self.store.find_active_member_by_role(run_id, to_role, conn=conn)
+                else:
+                    target = self.store.find_active_member_by_role(
+                        run_id,
+                        to_role,
+                        wave_number=wave_num if wave_num and wave_num > 0 else None,
+                        conn=conn,
+                    )
+                    if target is None:
+                        target = self.store.find_active_member_by_role(run_id, to_role, conn=conn)
+                if target is None:
+                    return reject(f"No active team member found with role '{to_role}'.")
+
+            target_id = target["memberId"]
+            sender_role = sender["role"]
+            target_role = target["role"]
+
+            if run["waveStage"] == "completed" and not (
+                sender_role == "senior-engineer" and target_role == "product-owner" and kind == "final-report"
+            ):
+                return reject(
+                    f"Run '{run_id}' is already in terminal stage 'completed' and no longer accepts messages.",
+                    target_id=target_id,
+                )
+
+            if target["status"] == "retired":
+                return reject(
+                    f"Target member '{target_id}' is retired (wave was reset).",
+                    target_id=target_id,
+                )
+            if target["status"] == "failed":
+                return reject(
+                    f"Target member '{target_id}' has status 'failed' and cannot receive messages.",
+                    target_id=target_id,
+                )
+            if not (target["threadId"] or "").strip():
+                return reject(
+                    f"Target member '{target_id}' is pre-registered without a bound threadId yet; "
+                    "bind threadId via team_register_member before messaging.",
+                    target_id=target_id,
+                )
+
+            if target_role == "reviewer":
+                return reject(
+                    "Direct t3_thread_send to a reviewer is forbidden; re-checks must be dispatched "
+                    "as a fresh reviewer-passN via delegate_task by senior-engineer.",
+                    target_id=target_id,
+                )
+
+            if sender_role in WAVE_ROLES and target_role == "product-owner":
+                return reject(
+                    f"PO firewall: wave role '{sender_role}' cannot message product-owner directly. "
+                    "Escalate technical or product questions to senior-engineer.",
+                    target_id=target_id,
+                )
+
+            recommended_mode: str | None = None
+            round_count: int | None = None
+            remaining_rounds: int | None = None
+
+            if sender_role == "product-owner" and target_role == "senior-engineer":
+                if kind not in PO_TO_SE_KINDS:
+                    return reject(
+                        f"product-owner -> senior-engineer only allows kinds {sorted(PO_TO_SE_KINDS)} (got '{kind}').",
+                        target_id=target_id,
+                    )
+                recommended_mode = "queue"
+
+            elif sender_role == "senior-engineer" and target_role == "product-owner":
+                if kind not in SE_TO_PO_KINDS:
+                    return reject(
+                        f"senior-engineer -> product-owner only allows kinds {sorted(SE_TO_PO_KINDS)} (got '{kind}').",
+                        target_id=target_id,
+                    )
+                if kind == "final-report" and (details is None or not details.strip()):
+                    return reject(
+                        "kind='final-report' requires non-empty 'details' containing the full report body "
+                        "so it is persisted on the board and sent verbatim via formattedEnvelope.",
+                        target_id=target_id,
+                    )
+                recommended_mode = "queue"
+
+            elif sender_role == "senior-engineer" and target_role in WAVE_ROLES:
+                if kind not in SE_TO_WORKER_KINDS:
+                    return reject(
+                        f"senior-engineer -> {target_role} only allows kinds {sorted(SE_TO_WORKER_KINDS)} (got '{kind}').",
+                        target_id=target_id,
+                    )
+                recommended_mode = "steer" if target["status"] == "working" else "queue"
+
+            elif sender_role in WAVE_ROLES and target_role == "senior-engineer":
+                if sender_role == "reviewer" and kind == "review-blocking":
+                    if sender["waveNumber"] is None:
+                        return reject(
+                            "reviewer -> senior-engineer review-blocking requires a wave-scoped reviewer.",
+                            target_id=target_id,
+                        )
+                    active_integrator = self.store.find_active_member_by_role(
+                        run_id,
+                        "integrator",
+                        wave_number=int(sender["waveNumber"]),
+                        conn=conn,
+                    )
+                    if active_integrator is not None:
+                        return reject(
+                            f"Wave {sender['waveNumber']} has an active integrator ('{active_integrator['memberId']}'); "
+                            "send 'review-blocking' to role='integrator' instead (or use kind='blocker' to escalate).",
+                            target_id=target_id,
+                        )
+                    cap = int(run["maxPeerReviewRounds"])
+                    used = self.store.count_allowed_messages(
+                        run_id=run_id,
+                        wave_number=int(sender["waveNumber"]),
+                        kind="review-blocking",
+                        conn=conn,
+                    )
+                    if used >= cap:
+                        return reject(
+                            f"Wave {sender['waveNumber']} reached review-blocking cap ({cap} fix+recheck rounds). "
+                            "Escalate unresolved blocking issues to senior-engineer with kind='blocker'.",
+                            target_id=target_id,
+                        )
+                    recommended_mode = "queue"
+                    round_count = used + 1
+                    remaining_rounds = cap - round_count
+                    self.store.upsert_wave(
+                        run_id=run_id,
+                        wave_number=int(sender["waveNumber"]),
+                        review_rounds_used=round_count,
+                        conn=conn,
+                    )
+                elif kind not in WORKER_TO_SE_KINDS:
+                    return reject(
+                        f"{sender_role} -> senior-engineer only allows kinds {sorted(WORKER_TO_SE_KINDS)} (got '{kind}').",
+                        target_id=target_id,
+                    )
+                else:
+                    recommended_mode = "queue"
+
+            elif sender_role == "builder" and target_role == "builder":
+                if from_member_id == target_id:
+                    return reject("A builder cannot send a contract-update to itself.", target_id=target_id)
+                if kind != "contract-update":
+                    return reject(
+                        f"builder -> builder only allows kind 'contract-update' (got '{kind}').",
+                        target_id=target_id,
+                    )
+                if sender["waveNumber"] is None or sender["waveNumber"] != target["waveNumber"]:
+                    return reject(
+                        "builder -> builder contract-update is only allowed within the same wave.",
+                        target_id=target_id,
+                    )
+                if target["status"] != "working":
+                    return reject(
+                        f"Sibling builder '{target_id}' already has status '{target['status']}' (not working). "
+                        "Do not wake finished builders; keep the updated contract recorded on the Team Board "
+                        "for the Wave Integrator to reconcile at merge.",
+                        target_id=target_id,
+                    )
+                cap = int(run["maxPeerContractRounds"])
+                used = self.store.count_allowed_messages(
+                    run_id=run_id,
+                    wave_number=int(sender["waveNumber"]),
+                    kind="contract-update",
+                    pair_unordered=(from_member_id, target_id),
+                    conn=conn,
+                )
+                if used >= cap:
+                    return reject(
+                        f"Builder pair ({from_member_id}, {target_id}) reached contract-update cap ({cap}) in Wave {sender['waveNumber']}. "
+                        "Escalate contract alignment to senior-engineer.",
+                        target_id=target_id,
+                    )
+                recommended_mode = "steer"
+                round_count = used + 1
+                remaining_rounds = cap - round_count
+
+            elif sender_role == "reviewer" and target_role == "integrator":
+                if kind != "review-blocking":
+                    return reject(
+                        f"reviewer -> integrator only allows kind 'review-blocking' (got '{kind}').",
+                        target_id=target_id,
+                    )
+                if sender["waveNumber"] is None or sender["waveNumber"] != target["waveNumber"]:
+                    return reject(
+                        "reviewer -> integrator review-blocking is only allowed within the same wave.",
+                        target_id=target_id,
+                    )
+                cap = int(run["maxPeerReviewRounds"])
+                used = self.store.count_allowed_messages(
+                    run_id=run_id,
+                    wave_number=int(sender["waveNumber"]),
+                    kind="review-blocking",
+                    conn=conn,
+                )
+                if used >= cap:
+                    return reject(
+                        f"Wave {sender['waveNumber']} reached review-blocking cap ({cap} fix+recheck rounds). "
+                        "Escalate unresolved blocking issues to senior-engineer.",
+                        target_id=target_id,
+                    )
+                recommended_mode = "queue"
+                round_count = used + 1
+                remaining_rounds = cap - round_count
+                self.store.upsert_wave(
+                    run_id=run_id,
+                    wave_number=int(sender["waveNumber"]),
+                    review_rounds_used=round_count,
+                    conn=conn,
+                )
+
+            else:
+                return reject(
+                    f"Message edge {sender_role} -> {target_role} (kind='{kind}') is not permitted by Team Board policy.",
+                    target_id=target_id,
+                )
+
+            msg = self.store.log_message(
+                run_id=run_id,
+                wave_number=wave_num,
+                from_member_id=from_member_id,
+                to_member_id=target_id,
+                kind=kind,
+                summary=summary,
+                details=details,
+                allowed=True,
+                conn=conn,
+            )
+            wave_label = str(wave_num) if wave_num is not None else "0"
+            envelope_lines = [
+                f"[Team Board · {run_id} · Wave {wave_label} · {kind}] from {from_member_id} ({sender_role}) | msg={msg['messageId']}",
+                f"Summary: {summary}",
+            ]
+            if details:
+                envelope_lines.append(details)
+
+            result: dict[str, Any] = {
+                "allowed": True,
+                "messageId": msg["messageId"],
+                "targetMemberId": target_id,
+                "targetThreadId": target["threadId"],
+                "recommendedMode": recommended_mode,
+                "formattedEnvelope": "\n".join(envelope_lines),
+            }
+            if round_count is not None:
+                result["roundCount"] = round_count
+                result["remainingRounds"] = remaining_rounds
+            return result
+
+    def manage_backlog(
+        self,
+        *,
+        run_id: str,
+        action: str,
+        wave_number: int | None = None,
+        reported_by: str | None = None,
+        severity: str | None = None,
+        files: list[str] | None = None,
+        summary: str | None = None,
+        suggested_fix: str | None = None,
+        issue_id: str | None = None,
+        status: str | None = None,
+        resolution_note: str | None = None,
+    ) -> dict[str, Any]:
+        if action == "log":
+            if severity not in VALID_ISSUE_SEVERITIES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid severity '{severity}'. Valid severities: {sorted(VALID_ISSUE_SEVERITIES)}.",
+                )
+            if wave_number is None or not reported_by or not summary:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    "action='log' requires waveNumber, reportedBy, and summary.",
+                )
+            with self.store.transaction() as conn:
+                run = self.store.get_run(run_id, conn=conn)
+                _ensure_run_open(run)
+                reporter = self.store.get_member(run_id, reported_by, conn=conn)
+                if reporter["status"] == "retired":
+                    raise TeamBoardError(
+                        "retired",
+                        f"Member '{reported_by}' is retired and cannot log backlog issues.",
+                    )
+                issue = self.store.log_issue(
+                    run_id=run_id,
+                    wave_number=int(wave_number),
+                    reported_by=reported_by,
+                    severity=severity,
+                    files=list(files or []),
+                    summary=summary,
+                    suggested_fix=suggested_fix,
+                    conn=conn,
+                )
+            return {"action": "log", "issue": issue}
+
+        if action == "list":
+            if status is not None and status not in VALID_ISSUE_STATUSES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid status filter '{status}'. Valid statuses: {sorted(VALID_ISSUE_STATUSES)}.",
+                )
+            issues = self.store.list_issues(run_id, status=status)
+            return {"action": "list", "issues": issues}
+
+        if action == "update":
+            if not issue_id or not status:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    "action='update' requires issueId and status.",
+                )
+            if status not in VALID_ISSUE_STATUSES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid issue status '{status}'. Valid statuses: {sorted(VALID_ISSUE_STATUSES)}.",
+                )
+            with self.store.transaction() as conn:
+                run = self.store.get_run(run_id, conn=conn)
+                _ensure_run_open(run)
+                issue = self.store.update_issue(
+                    run_id=run_id,
+                    issue_id=issue_id,
+                    status=status,
+                    resolution_note=resolution_note,
+                    conn=conn,
+                )
+            return {"action": "update", "issue": issue}
+
+        raise TeamBoardError(
+            "invalid_argument",
+            f"Unknown backlog action '{action}'. Valid actions: 'log', 'list', 'update'.",
+        )
+
+    def wave_transition(
+        self,
+        *,
+        run_id: str,
+        actor_member_id: str,
+        action: str,
+        wave_number: int | None = None,
+        title: str | None = None,
+        base_commit: str | None = None,
+        merged_commit: str | None = None,
+        end_commit: str | None = None,
+        summary: str | None = None,
+    ) -> dict[str, Any]:
+        if action not in VALID_WAVE_ACTIONS:
+            raise TeamBoardError(
+                "invalid_argument",
+                f"Unknown wave action '{action}'. Valid actions: {sorted(VALID_WAVE_ACTIONS)}.",
+            )
+
+        with self.store.transaction() as conn:
+            run = self.store.get_run(run_id, conn=conn)
+            actor = self.store.get_member(run_id, actor_member_id, conn=conn)
+            if actor["status"] == "retired":
+                raise TeamBoardError("retired", f"Actor '{actor_member_id}' is retired.")
+
+            if action == "abort-run":
+                if actor["role"] not in {"senior-engineer", "product-owner"}:
+                    raise TeamBoardError(
+                        "forbidden",
+                        "Only senior-engineer or product-owner may abort a run.",
+                    )
+            else:
+                if actor["role"] != "senior-engineer":
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"Only senior-engineer may call wave action '{action}' (actor role: '{actor['role']}').",
+                    )
+
+            stage = run["waveStage"]
+            current_wave = int(run["currentWave"])
+
+            if action == "abort-run":
+                if stage in {"completed", "aborted"}:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot abort run already in terminal stage '{stage}'.",
+                    )
+                self.store.close_run_members(run_id, target_status="retired", conn=conn)
+                updated = self.store.update_run_state(run_id=run_id, wave_stage="aborted", conn=conn)
+                return {
+                    "action": action,
+                    "waveStage": updated["waveStage"],
+                    "currentWave": updated["currentWave"],
+                    "summary": summary,
+                }
+
+            if action == "open-wave":
+                if stage != "planning":
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot open-wave from stage '{stage}' (must be 'planning').",
+                    )
+                expected_wave = current_wave if current_wave >= 1 else 1
+                target_wave = int(wave_number) if wave_number is not None else expected_wave
+                if target_wave != expected_wave:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"open-wave waveNumber={target_wave} does not match expected next wave {expected_wave}.",
+                    )
+                wave = self.store.upsert_wave(
+                    run_id=run_id,
+                    wave_number=target_wave,
+                    title=title,
+                    base_commit=base_commit,
+                    status="open",
+                    conn=conn,
+                )
+                updated = self.store.update_run_state(
+                    run_id=run_id,
+                    current_wave=target_wave,
+                    wave_stage="building",
+                    conn=conn,
+                )
+                return {
+                    "action": action,
+                    "waveNumber": target_wave,
+                    "waveStage": updated["waveStage"],
+                    "wave": wave,
+                }
+
+            if action == "start-integration":
+                if stage != "building":
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot start-integration from stage '{stage}' (must be 'building').",
+                    )
+                target_wave = int(wave_number) if wave_number is not None else current_wave
+                if target_wave != current_wave:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"start-integration waveNumber={target_wave} does not match active currentWave={current_wave}.",
+                    )
+                wave = self.store.upsert_wave(
+                    run_id=run_id,
+                    wave_number=target_wave,
+                    status="integrating",
+                    conn=conn,
+                )
+                updated = self.store.update_run_state(
+                    run_id=run_id,
+                    wave_stage="integrating",
+                    conn=conn,
+                )
+                return {
+                    "action": action,
+                    "waveNumber": target_wave,
+                    "waveStage": updated["waveStage"],
+                    "wave": wave,
+                }
+
+            if action == "start-review":
+                if stage not in {"integrating", "building"}:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot start-review from stage '{stage}' (must be 'integrating' or 'building').",
+                    )
+                target_wave = int(wave_number) if wave_number is not None else current_wave
+                if target_wave != current_wave:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"start-review waveNumber={target_wave} does not match active currentWave={current_wave}.",
+                    )
+                wave = self.store.upsert_wave(
+                    run_id=run_id,
+                    wave_number=target_wave,
+                    merged_commit=merged_commit,
+                    status="reviewing",
+                    conn=conn,
+                )
+                updated = self.store.update_run_state(
+                    run_id=run_id,
+                    wave_stage="reviewing",
+                    conn=conn,
+                )
+                return {
+                    "action": action,
+                    "waveNumber": target_wave,
+                    "waveStage": updated["waveStage"],
+                    "wave": wave,
+                }
+
+            if action == "reset-wave":
+                if stage != "reviewing":
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot reset-wave from stage '{stage}' (must be 'reviewing').",
+                    )
+                target_wave = int(wave_number) if wave_number is not None else current_wave
+                if target_wave != current_wave:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"reset-wave waveNumber={target_wave} does not match active currentWave={current_wave}.",
+                    )
+                retired_ids = self.store.retire_wave_members(run_id, target_wave, conn=conn)
+                wave = self.store.upsert_wave(
+                    run_id=run_id,
+                    wave_number=target_wave,
+                    end_commit=end_commit,
+                    status="reset",
+                    conn=conn,
+                )
+                updated = self.store.update_run_state(
+                    run_id=run_id,
+                    current_wave=target_wave + 1,
+                    wave_stage="planning",
+                    conn=conn,
+                )
+                return {
+                    "action": action,
+                    "waveNumber": target_wave,
+                    "nextWave": updated["currentWave"],
+                    "waveStage": updated["waveStage"],
+                    "retiredMemberIds": retired_ids,
+                    "endCommit": wave["endCommit"],
+                    "summary": summary,
+                }
+
+            if action == "start-cleanup":
+                if stage != "planning":
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot start-cleanup from stage '{stage}' (must be 'planning').",
+                    )
+                updated = self.store.update_run_state(run_id=run_id, wave_stage="cleanup", conn=conn)
+                return {"action": action, "waveStage": updated["waveStage"], "summary": summary}
+
+            if action == "start-verify":
+                if stage not in {"cleanup", "planning"}:
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot start-verify from stage '{stage}' (must be 'cleanup' or 'planning').",
+                    )
+                updated = self.store.update_run_state(run_id=run_id, wave_stage="verifying", conn=conn)
+                return {"action": action, "waveStage": updated["waveStage"], "summary": summary}
+
+            if action == "complete-run":
+                if stage not in {"verifying", "cleanup"} and not (stage == "planning" and current_wave >= 2):
+                    raise TeamBoardError(
+                        "invalid_transition",
+                        f"Cannot complete-run from stage '{stage}' (must be 'verifying', 'cleanup', or 'planning' after a completed wave).",
+                    )
+                self.store.close_run_members(run_id, target_status="done", conn=conn)
+                updated = self.store.update_run_state(run_id=run_id, wave_stage="completed", conn=conn)
+                return {"action": action, "waveStage": updated["waveStage"], "summary": summary}
+
+            raise TeamBoardError("invalid_argument", f"Unhandled wave action '{action}'.")
