@@ -7,7 +7,7 @@ description: Route a material user goal to one appropriate workflow skill and op
 
 For material planning, debugging, implementation, or git/review work, select the route once after considering applicable skills. When available, Superpowers `using-superpowers` supplies general skill-use guidance; this router selects the single owning workflow without acting as a second procedure manual.
 
-For approved-plan execution, honor an explicit supported executor first. Otherwise prefer `dynamic-plan-execution-t3` when working T3 cross-provider delegation tools are exposed; outside T3, use the user's chosen native executor (`subagent-driven-development` or `executing-plans`). Never layer two executors on the same run or silently switch executors.
+For approved-plan execution, honor an explicit supported executor first. Otherwise prefer `agent-team-t3` when working T3 cross-provider delegation tools are exposed (`dynamic-plan-execution-t3` remains available when explicitly requested); outside T3, use the user's chosen native executor (`subagent-driven-development` or `executing-plans`). Never layer two executors on the same run or silently switch executors.
 
 ## References
 
@@ -34,7 +34,8 @@ Also:
 | --- | --- | --- |
 | Vague idea or unsettled design | `brainstorming` | Settle intent and design before planning |
 | Implementation planning (any risk level) | `writing-plans` | Scale depth, seams, rollback, and validation to risk |
-| Approved implementation plan (in T3) | `dynamic-plan-execution-t3` | Selected executor owns locks, review, verification, and commit policy; missing T3 mechanics stops rather than falling back silently |
+| Approved implementation plan (in T3 — default) | `agent-team-t3` | Product Owner proxy + adaptive sizing (`solo-se` mid-tier SE + fresh cross-harness reviewer for cohesive plans, `full-team` parallel Git-worktree waves for large multi-module builds, or `inline-po` escape hatch for tiny plans) backed by `t3-team-board` MCP; missing T3 mechanics stops rather than falling back silently |
+| Explicit `/dynamic-plan-execution-t3` (in T3) | `dynamic-plan-execution-t3` | Single-writer milestone executor with durable `metrics.json`/evidence artifacts and optional Observe/Guided modes when explicitly requested |
 | Approved implementation plan (outside T3) | `subagent-driven-development` or `executing-plans` | Honor explicit choice; inline execution requires the user's choice |
 | Unproven bug, test failure, or unexpected behavior | `systematic-debugging` | Diagnose root cause before proposing fixes |
 | Incoming code review feedback | `receiving-code-review` | Technical verification before implementing suggestions |
