@@ -34,7 +34,7 @@ import re
 import sys
 from pathlib import Path
 
-CURRENT_SCHEMA_VERSION: str = "1.1.0"
+CURRENT_SCHEMA_VERSION: str = "1.1.1"
 # Files declaring this version or later are held to the 1.1.0 level-status rules.
 RESTRICTED_L3_SINCE: tuple[int, int, int] = (1, 1, 0)
 VALID_DESKTOP_REASON_CATEGORIES: tuple[str, ...] = (

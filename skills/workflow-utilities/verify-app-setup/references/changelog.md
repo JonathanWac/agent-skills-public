@@ -23,6 +23,18 @@ SemVer, compared by `scripts/check-verify-app.py` against each file's `metadata.
 
 A file whose version is **newer** than this changelog means `verify-app-setup` is out of date, even if the validator reports `CURRENT` or `INVALID`. Edit nothing in it, never downgrade it, and update `verify-app-setup` first.
 
+## 1.1.1
+
+Compatible guidance clarifications preventing hollow live verification, silent sidecar exclusions, and L2-to-L3 misrouting. No structural schema changes; existing `1.1.0` playbooks remain `CURRENT` (exit `0`, `patchBehind: true`).
+
+- Discovery and `Audit` mode check major routes, subsystems, and local sidecars for coverage drift and stale exclusions; core local subsystems are never silently banned from L1/L2 without user sign-off.
+- Data boundaries clarify the three-tier isolation pattern: Host/External (forbidden), Project-local Operator (read-only/clean binary source), and Project-local Verify Sandbox (allowed and expected for live L1/L2).
+- L1 and L2 procedures require exercising real user flows end-to-end and asserting real state transitions/side effects — never accepting a disabled or missing-runtime fallback screen as live proof.
+- L3 invalid reasons explicitly exclude unprovisioned local sidecars and missing verify fixtures; localhost web UI routes remain L2 surfaces.
+- Setup smoke-checks L1 and L2 (including one live flow and cleanup) when an isolated verify sandbox exists.
+
+Migration steps from 1.1.0: none required (optional audit recommended for repos with local sidecars or isolated verify runtimes).
+
 ## 1.1.0
 
 The playbook becomes a reference an agent picks from, and computer use is opt-in.

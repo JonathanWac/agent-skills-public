@@ -27,7 +27,7 @@ VALID_SKILL = """\
 name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Demo App
 metadata:
-  schema_version: "1.1.0"
+  schema_version: "1.1.1"
   generator: "verify-app-setup"
 ---
 
@@ -131,7 +131,7 @@ def assert_invalid(result: dict, needle: str) -> None:
 
 
 def test_public_constants():
-    assert mod.CURRENT_SCHEMA_VERSION == "1.1.0"
+    assert mod.CURRENT_SCHEMA_VERSION == "1.1.1"
     assert mod.VALID_DESKTOP_REASON_CATEGORIES == (
         "no-localhost-renderer", "os-level-ui", "native-shell-only", "external-auth-or-hardware",
     )
@@ -152,7 +152,7 @@ def test_valid_current_skill_passes_from_file_and_repo_root(tmp_path):
         assert_current(result)
         assert set(result) == RESULT_KEYS
         assert Path(result["path"]) == path
-        assert result["foundVersion"] == result["currentVersion"] == "1.1.0"
+        assert result["foundVersion"] == result["currentVersion"] == "1.1.1"
         assert result["breaking"] is False
         assert result["patchBehind"] is False
         assert result["upgradeHint"] is None
@@ -189,11 +189,11 @@ def test_handles_utf8_bom_and_crlf_line_endings(tmp_path):
         (edit("description: Use when verifying", "description: Verifies by verifying"), "description"),
         (edit("description: Use when verifying", "summary: Use when verifying"), "description"),
         (edit("against Demo App", "against Demo App " + "x" * 1000), "1024"),
-        (edit('  schema_version: "1.1.0"\n', ""), "schema_version"),
+        (edit('  schema_version: "1.1.1"\n', ""), "schema_version"),
         (edit('  generator: "verify-app-setup"\n', ""), "generator"),
         (edit('generator: "verify-app-setup"', 'generator: "someone-else"'), "generator"),
         (edit("name: verify-app\n", "name: verify-app\nthis is not yaml\n"), "frontmatter"),
-        (edit('schema_version: "1.1.0"', 'schema_version: "1.1.0'), "quote"),
+        (edit('schema_version: "1.1.1"', 'schema_version: "1.1.1'), "quote"),
         (edit("description: Use when verifying", "description: Use when: verifying"), "frontmatter"),
         (edit("name: verify-app\n", "name: verify-app\nname: verify-app\n"), "duplicate"),
     ],
@@ -204,7 +204,7 @@ def test_frontmatter_validation_rules(tmp_path, text, needle):
 
 def test_frontmatter_accepts_quoted_values_and_extra_keys(tmp_path):
     text = edit("name: verify-app", "name: 'verify-app'\nallowed-tools:\n  - Bash")
-    text = edit('schema_version: "1.1.0"', "schema_version: 1.1.0", text)
+    text = edit('schema_version: "1.1.1"', "schema_version: 1.1.1", text)
     assert_current(check(tmp_path, text))
 
 
@@ -695,7 +695,7 @@ def test_metadata_accepts_string_yaml_values(tmp_path, raw):
 
 
 def test_metadata_unquoted_numeric_schema_version_is_not_a_string(tmp_path):
-    text = edit('schema_version: "1.1.0"', "schema_version: 1.0")
+    text = edit('schema_version: "1.1.1"', "schema_version: 1.0")
     assert_invalid(check(tmp_path, text), "metadata value 'schema_version' must be a string")
 
 
@@ -719,7 +719,7 @@ def test_parse_semver():
     ],
 )
 def test_semver_comparison_matrix(tmp_path, found, current, status, code, breaking, patch_behind):
-    text = edit('schema_version: "1.1.0"', f'schema_version: "{found}"')
+    text = edit('schema_version: "1.1.1"', f'schema_version: "{found}"')
     result = check(tmp_path, text, current_version=current)
     assert (result["status"], result["exitCode"]) == (status, code), result
     assert result["breaking"] is breaking
@@ -821,11 +821,11 @@ def skill_step(number: int) -> str:
 
 @pytest.mark.parametrize("extra, status", [("", "CURRENT"), ("TBD", "INVALID")])
 def test_json_reports_newer_found_version_for_comparison(tmp_path, extra, status):
-    text = edit('schema_version: "1.1.0"', 'schema_version: "2.0.0"', add_prose(extra))
+    text = edit('schema_version: "1.1.1"', 'schema_version: "2.0.0"', add_prose(extra))
     write_skill(tmp_path, text)
     payload = json.loads(run_cli(tmp_path, "--json").stdout)
     assert payload["status"] == status
-    assert (payload["foundVersion"], payload["currentVersion"]) == ("2.0.0", "1.1.0")
+    assert (payload["foundVersion"], payload["currentVersion"]) == ("2.0.0", "1.1.1")
 
 
 def test_skill_detect_mode_compares_versions_and_stops_on_newer():
@@ -1243,7 +1243,7 @@ def l3_restricted(body: str = L3_RESTRICTED_BODY, line: str = L3_RESTRICTED_LINE
 
 
 def as_version(text: str, version: str) -> str:
-    return edit('schema_version: "1.1.0"', f'schema_version: "{version}"', text)
+    return edit('schema_version: "1.1.1"', f'schema_version: "{version}"', text)
 
 
 @pytest.mark.parametrize(
@@ -1346,4 +1346,29 @@ def test_skill_defaults_l3_to_restricted_and_frames_playbook_as_reference():
         assert needle in skill, needle
     schema = read_skill_doc("references/verify-app-schema.md")
     for needle in ("`Restricted`", "computerUseAuthorized", "Use when:", "restricted"):
+        assert needle in schema, needle
+
+
+# --- 1.1.1: anti-hollow verification, tiered boundaries, L2/L3 clarity ------
+
+def test_1_1_0_file_stays_current_with_patch_behind_on_1_1_1(tmp_path):
+    result = check(tmp_path, as_version(VALID_SKILL, "1.1.0"))
+    assert_current(result)
+    assert result["foundVersion"] == "1.1.0"
+    assert result["currentVersion"] == "1.1.1"
+    assert result["breaking"] is False
+    assert result["patchBehind"] is True
+    assert result["upgradeHint"] is None
+
+
+def test_skill_and_schema_guard_against_hollow_verification_and_l2_misrouting():
+    skill = read_skill_doc("SKILL.md")
+    for needle in ("local sidecar", "Host/External", "Project-local Operator",
+                   "Project-local Verify Sandbox", "missing-runtime fallback",
+                   "L2 fixture gap"):
+        assert needle in skill, needle
+    schema = read_skill_doc("references/verify-app-schema.md")
+    for needle in ("excluded or unprovisioned local sidecar", "missing verify fixture",
+                   "Host/External", "Project-local Operator", "Project-local Verify Sandbox",
+                   "missing-runtime fallback"):
         assert needle in schema, needle

@@ -1,6 +1,6 @@
 # verify-app Schema
 
-Schema Version: `1.1.0`
+Schema Version: `1.1.1`
 
 Contract for `<repo-root>/.agents/skills/verify-app/SKILL.md`, the only project path. Do not mirror, copy, or link it into `.claude/skills/`, `.cursor/skills/`, or any other harness folder.
 
@@ -12,7 +12,7 @@ Exact spellings below are checked by `scripts/check-verify-app.py`. Start from t
 | --- | --- |
 | `name` | `verify-app` |
 | `description` | Starts with `Use when`; names triggers, not workflow. Example: `Use when verifying code changes, writing verification plans, or running L0-L3 checks against Acme API` |
-| `metadata.schema_version` | `"1.1.0"` (quoted string) |
+| `metadata.schema_version` | `"1.1.1"` (quoted string) |
 | `metadata.generator` | `"verify-app-setup"` |
 
 At most 1024 characters. Every `metadata` value is a string. An unquoted value must not contain `: `.
@@ -23,6 +23,7 @@ One `# Verify <Project Name>` title, then a short intro that names the app and t
 
 - It is a reference, not a checklist: choose the lowest level that proves the change and run only the steps that change needs.
 - L0 runs under every change (at least the subset relevant to it).
+- Live L1/L2 checks must exercise the changed behavior end-to-end (real interaction plus observed state transition or side effect), never treat a disabled/missing-runtime fallback as proof, and never downgrade a localhost UI route to L3 because a verify fixture or sidecar is missing.
 - A `Restricted` level must not be used. If a change can only be checked there, report it as unverified and ask the user.
 
 Then these headings, spelled exactly and in this order:
@@ -63,9 +64,9 @@ Verify each behavior at the lowest viable level among L1–L3. L0 runs underneat
 
 **Level 1 and Level 2:** written as **start → exercise → check**, with a `Use when:` line:
 
-- **Start:** how to launch or reuse the app for this level: for L1, so the agent can call it from a CLI, script, or local API; for L2, so a browser can reach its UI (exact port, host, and any isolation from other running copies). Linking to `## Launch, Reuse & Readiness` is enough when it already says this.
-- **Exercise:** for L1, exact commands or requests; for L2, the localhost URL and how to drive and inspect the UI.
-- **Check:** expected output or visuals, then cleanup such as closing browser tabs this run opened.
+- **Start:** how to launch or reuse the app for this level: for L1, so the agent can call it from a CLI, script, or local API; for L2, so a browser can reach its UI (exact port, host, and any isolation from other running copies). Linking to `## Launch, Reuse & Readiness` is enough when it already says this. When heavy local sidecars are optional, document both the fast default launch and the on-demand flag/command to enable the isolated sidecar when that subsystem changes.
+- **Exercise:** for L1, exact commands or requests; for L2, the localhost URL and how to drive and inspect real interactive user flows across major routes (including routes backed by local daemons or project-local sidecars).
+- **Check:** expected real behavioral outcome (state transition, persisted data, API/disk effect, and visuals — never just "page loaded", "no console errors", or a disabled/missing-runtime fallback banner), then cleanup such as closing browser tabs this run opened. State that localhost routes backed by local sidecars stay in L2; if a verify sandbox cannot run a dependency yet, report or fix the L2 fixture gap rather than passing on a fallback or downgrading to L3.
 - `Use when: <which changes this level suits>`, for example `Use when: a change is visible in the UI`. Required for an applicable L1 or L2.
 
 Flows are examples to adapt, not steps to repeat on every change. An inapplicable level keeps its heading, and its text starts `Not Applicable` followed by the reason. The table status and this text must agree: `Not Applicable` in both or in neither.
@@ -81,9 +82,9 @@ reasonCategory: os-level-ui
 browserNotViableReason: The tray menu is drawn by the operating system.
 ```
 
-Valid `reasonCategory` values: `no-localhost-renderer`, `os-level-ui`, `native-shell-only`, `external-auth-or-hardware`. Browser tool failures, a stopped server, an unknown port, convenience, and model preference are not reasons. An `Applicable` L3 also gives safe interaction steps and the two-touchpoint permission gate: plan approval only plans desktop checks, and each computer-use dispatch also needs a just-in-time `Allow now`.
+Valid `reasonCategory` values: `no-localhost-renderer`, `os-level-ui`, `native-shell-only`, `external-auth-or-hardware`. Browser tool failures, a stopped server, an unknown port, an excluded or unprovisioned local sidecar, a missing verify fixture, convenience, and model preference are not reasons. An `Applicable` L3 also gives safe interaction steps and the two-touchpoint permission gate: plan approval only plans desktop checks, and each computer-use dispatch also needs a just-in-time `Allow now`.
 
-**Fixtures, Test Identity & Data Boundaries:** test account or profile names, seed and reset commands, safe directories and databases, protected user data.
+**Fixtures, Test Identity & Data Boundaries:** test account or profile names, seed and reset commands, safe directories and databases, protected user data. When the app uses local sidecars or operator runtimes alongside sensitive host installs, separate boundaries into three explicit tiers: **Host/External** (strictly forbidden), **Project-local Operator** (read-only inspection or clean binary source; never mutate live DBs/queues), and **Project-local Verify Sandbox** (isolated copy allowed and expected for live L1/L2). If any major subsystem truly cannot run in the verify sandbox, record it explicitly as a verification gap with user sign-off rather than silently omitting it.
 
 **Observation & Cleanup:** log paths, read-only state checks, evidence capture, teardown commands. Leave reused user servers running.
 
@@ -167,7 +168,7 @@ A web app with a CLI. Its commands, ports, and dates are illustrative.
 name: verify-app
 description: Use when verifying code changes, writing verification plans, or running L0-L3 checks against Taskboard
 metadata:
-  schema_version: "1.1.0"
+  schema_version: "1.1.1"
   generator: "verify-app-setup"
 ---
 
@@ -175,7 +176,7 @@ metadata:
 
 Taskboard is a task tracker with a CLI, an HTTP API, a web frontend, and a small desktop tray helper. L0, L1, and L2 apply; L3 is restricted.
 
-This is a reference, not a checklist. Run the L0 checks relevant to your change, then choose the lowest level that proves it and run only what that change needs. Do not use computer use: L3 is restricted, so report a tray-only change as unverified and ask the user.
+This is a reference, not a checklist. Run the L0 checks relevant to your change, then choose the lowest level that proves it and run only what that change needs. Live L1/L2 checks must drive the changed flow end-to-end and verify the real outcome, not a disabled fallback screen. Do not use computer use: L3 is restricted, so report a tray-only change as unverified and ask the user (never downgrade localhost web routes to L3).
 
 ## Verification Levels
 
@@ -236,11 +237,11 @@ Exercise, for example:
 2. Create a task named `verify-smoke`, reload, and confirm it is still listed.
 3. Drive whichever route your change touched.
 
-Check: no layout breakage and no console errors. Delete test tasks and close the tab you opened.
+Check: the created task persists across reload with the expected state change, with no layout breakage and no console errors (never treat a disabled/fallback banner as proof of a live UI change). Delete test tasks and close the tab you opened.
 
 ### Level 3: Native Desktop UI (Computer Use)
 
-Restricted - computer use is not authorized for this project. These surfaces cannot be verified by an agent:
+Restricted - computer use is not authorized for this project. Only these desktop/OS surfaces are L3 and cannot be verified by an agent (never place localhost web routes here):
 
 reasonCategory: os-level-ui
 browserNotViableReason: The tray menu is drawn by the operating system.
