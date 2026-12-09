@@ -5,14 +5,14 @@ description: Adaptive multi-agent engineering team executor in T3 Code backed by
 
 # Agent Team T3 (`agent-team-t3`)
 
-Execute implementation plans inside T3 Code with a clean Product Owner (PO) main thread, adaptive team sizing (`solo-se` compact team vs. `full-team` parallel Git-worktree waves, plus an `inline-po` escape hatch for tiny plans), optional cross-harness diversity across Codex/Anthropic/Cursor when quota allows, fresh independent reviews, and code-enforced guardrails via `t3-team-board`.
+Execute implementation plans inside T3 Code with a clean Product Owner (PO) main thread, adaptive team sizing (`solo-se` compact team vs. `full-team` parallel Git-worktree waves, plus an `inline-po` escape hatch for tiny plans), optional cross-harness diversity across Codex/Anthropic/Cursor/OpenCode when quota allows, fresh independent reviews, and code-enforced guardrails via `t3-team-board`.
 
 ## References
 
 Load on demand instead of duplicating their rules inline:
 - [Role blueprints](references/roles.md) — self-contained `delegate_task` prompt templates for Solo Senior Engineer, Full-Team Senior Engineer, Explorer, Builder, Wave Integrator, Wave Reviewer (Pass 1 & Delta Pass 2), and Verifier
 - [Worktree waves](references/worktree-waves.md) — feature branch setup, `solo-se` direct flow, Wave 0 empty-repo bootstrap, `isolation: "worktree"` commits, `--no-ff` wave merge + L0, single-builder shortcut, wave reset, and Cleanup Sweep
-- [Model routing](references/model-routing.md) — harness tier ladder (Codex/Anthropic/Cursor/Antigravity), specialization & diversity preferences, Cost-Efficient vs. High-Spend profiles, live `orchestrator_capabilities` + optional `harness-usage`, and verified harness capability matrix
+- [Model routing](references/model-routing.md) — harness tier ladder (Codex/Anthropic/Cursor/Antigravity/OpenCode), specialization & diversity preferences, Cost-Efficient vs. High-Spend profiles, live `orchestrator_capabilities` + optional `harness-usage`, and verified harness capability matrix
 
 ## 1. Mid-Chat Product Owner Activation
 
@@ -42,7 +42,7 @@ Role discipline is enforced at three layers—(1) `t3-team-board` MCP policy (`p
 ## 3. Adaptive Mode Selection & 3-Question Launch Card
 
 Before launching:
-1. **Check live capabilities:** Call `orchestrator_capabilities` once (and optionally check `harness-usage` if installed to spread load across harnesses with headroom).
+1. **Check live capabilities:** Call `orchestrator_capabilities` once (and optionally check `harness-usage` if installed to spread load across harnesses with headroom). If a coding model-guide skill matching a live provider is installed, consult it as advisory input (see `references/model-routing.md`).
 2. **Select the recommended Execution Mode** based on the plan's actual shape (see `references/model-routing.md` for model mapping):
    - **`solo-se` (Compact Team — default for most plans):** Best for ~3–15 files, single cohesive UI/backend slices, or plans with < 2 genuinely parallelizable waves. One Mid-tier SE builds directly on `feat/<slug>` in 1 or more review waves + runs full L0 → fresh independent Reviewer(s) (different provider preferred when quota allows) → Verifier. Keeps PO clean and avoids cold-start fragmentation across tightly coupled files.
    - **`full-team` (Parallel Worktree Waves):** Best for large multi-module builds with **≥ 2 waves that each have ≥ 2 truly independent parallel builders** (or 20+ files / multiple separate subsystems where parallel worktrees save meaningful wall-clock time and prevent context rot).

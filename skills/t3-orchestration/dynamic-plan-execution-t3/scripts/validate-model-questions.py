@@ -1,13 +1,15 @@
 """Validate streamlined T3 lock-form descriptors and submitted locks against config/models.json.
 
 Validates:
-- Fixed canonical family order: Anthropic, Codex, Antigravity, Cursor (omitting only unavailable families).
+- Fixed canonical family order from config familyOrder: Anthropic, Codex, Antigravity, Cursor, OpenCode (omitting only
+  unavailable families, or families declared in overflowFamilies when the host shows fewer options than are live).
 - Exact canonical strategy IDs and unique option IDs on every question.
 - Separate builderFamily and reviewerFamily questions (reviewerFamily omitted on Simple).
 - 4-option tierPreset (economy, workhorse-mid-review, balanced, high-assurance) for Standard/Checkpointed,
   or 3-option tierPreset (workhorse, mid, high) for Simple. No 'max' or 'custom' card options.
 - Partial catalog availability: flags advertised family/tier pairs missing from availableRoutes unless
-  explicitly listed in unavailableCombinations, and validates submitted selections resolve to live routes.
+  explicitly listed in unavailableCombinations, and validates submitted selections resolve to live routes. A family
+  with no configured route for a tier is reported as an unsupported tier gap and declared the same way.
 - Verification question omitted on Simple; on Standard/Checkpointed requires verificationProposalShown is True,
   required Adjust/Skip options, named provider/model IDs on Approve options, and exact desktopRequired route
   (codex/gpt-6-luna) when surface is 'desktop'.
@@ -104,16 +106,50 @@ def _route_present(provider: str, model: str, available_routes: dict) -> bool:
 def _live_families(available_routes: dict) -> list[str]:
     live = []
     for fid in FAMILY_ORDER:
-        if any(
-            _route_present(
-                RESOLUTION[f"{fid}/{t}"]["providerInstanceId"],
-                RESOLUTION[f"{fid}/{t}"]["model"],
-                available_routes,
-            )
-            for t in TIER_ORDER
-        ):
+        routes = [RESOLUTION[f"{fid}/{t}"] for t in TIER_ORDER if f"{fid}/{t}" in RESOLUTION]
+        if any(_route_present(r["providerInstanceId"], r["model"], available_routes) for r in routes):
             live.append(fid)
     return live
+
+
+def _displayed_families(
+    live_fams: list[str],
+    overflow,
+    recommended: set,
+    max_options: int,
+    errors: list[str],
+) -> list[str]:
+    """Return the families a card must show, validating any declared capacity overflow."""
+    if not isinstance(overflow, list):
+        errors.append("overflowFamilies: must be a list of family IDs")
+        return live_fams
+    if len(live_fams) <= max_options:
+        if overflow:
+            errors.append(
+                f"overflowFamilies: must be empty when maxOptions {max_options} fits all {len(live_fams)} live families"
+            )
+        return live_fams
+    if not overflow:
+        errors.append(
+            f"maxOptions {max_options} too small for {len(live_fams)} live families (capacity): "
+            "declare the non-recommended families left off the card in overflowFamilies"
+        )
+        return live_fams
+
+    unknown = [f for f in overflow if f not in live_fams]
+    if unknown:
+        errors.append(f"overflowFamilies: {unknown} is not a live family")
+    if len(set(map(str, overflow))) != len(overflow):
+        errors.append(f"overflowFamilies: duplicate IDs are forbidden: {overflow}")
+    hidden = [f for f in overflow if f in recommended]
+    if hidden:
+        errors.append(f"overflowFamilies: must not hide recommended family {hidden}")
+    displayed = [f for f in live_fams if f not in overflow]
+    if len(displayed) != max_options:
+        errors.append(
+            f"overflowFamilies: card must still show exactly {max_options} families, but {len(displayed)} remain"
+        )
+    return displayed
 
 
 def _is_recommended(label: str) -> bool:
@@ -133,22 +169,20 @@ def _validate_family_question(
     q: dict,
     role: str,
     expected_family: str,
-    live_fams: list[str],
+    shown_fams: list[str],
     max_options: int,
     errors: list[str],
 ) -> None:
     opts = q.get("options", [])
     if len(opts) > max_options:
         errors.append(f"{role}: option count {len(opts)} exceeds maxOptions {max_options}")
-    if max_options < len(live_fams):
-        errors.append(f"{role}: maxOptions {max_options} too small for {len(live_fams)} live families (capacity)")
 
     ids = _check_unique_option_ids(role, opts, errors)
-    if ids != live_fams:
-        errors.append(f"{role}: family options must preserve fixed canonical order {live_fams}, got {ids}")
+    if ids != shown_fams:
+        errors.append(f"{role}: family options must preserve fixed canonical order {shown_fams}, got {ids}")
 
-    if expected_family not in live_fams:
-        errors.append(f"{role}: recommended family '{expected_family}' is not live")
+    if expected_family not in shown_fams:
+        errors.append(f"{role}: recommended family '{expected_family}' is not live or not shown on the card")
         return
 
     tagged = [o for o in opts if _is_recommended(str(o.get("label", "")))]
@@ -315,21 +349,27 @@ def validate(data: dict) -> list[str]:
         if len(s_tagged) != 1:
             errors.append("strategy: exactly one option must carry (Recommended)")
 
-    # Validate builderFamily
     rec_builder_fam = recs.get("builderFamily")
+    rec_reviewer_fam = recs.get("reviewerFamily")
+    overflow = data.get("overflowFamilies", [])
+    shown_fams = live_fams
+    if overflow or "builderFamily" in by_id or "reviewerFamily" in by_id:
+        recommended = {rec_builder_fam, None if is_simple else rec_reviewer_fam}
+        shown_fams = _displayed_families(live_fams, overflow, recommended, max_options, errors)
+
+    # Validate builderFamily
     if "builderFamily" in by_id:
         if not rec_builder_fam:
             errors.append("recommendations.builderFamily is required")
         else:
-            _validate_family_question(by_id["builderFamily"], "builderFamily", rec_builder_fam, live_fams, max_options, errors)
+            _validate_family_question(by_id["builderFamily"], "builderFamily", rec_builder_fam, shown_fams, max_options, errors)
 
     # Validate reviewerFamily (non-Simple)
-    rec_reviewer_fam = recs.get("reviewerFamily")
     if "reviewerFamily" in by_id:
         if not rec_reviewer_fam:
             errors.append("recommendations.reviewerFamily is required")
         else:
-            _validate_family_question(by_id["reviewerFamily"], "reviewerFamily", rec_reviewer_fam, live_fams, max_options, errors)
+            _validate_family_question(by_id["reviewerFamily"], "reviewerFamily", rec_reviewer_fam, shown_fams, max_options, errors)
 
     # Validate partial catalog availability for advertised family x tier combinations
     required_tiers = TIER_ORDER if is_simple else sorted(
@@ -339,7 +379,14 @@ def validate(data: dict) -> list[str]:
     for fid in live_fams:
         for tier in required_tiers:
             combo = f"{fid}/{tier}"
-            route = RESOLUTION[combo]
+            route = RESOLUTION.get(combo)
+            if route is None:
+                if combo not in unavailable_combos:
+                    errors.append(
+                        f"unsupported tier gap: advertised '{combo}' has no configured route "
+                        "and must be declared in unavailableCombinations"
+                    )
+                continue
             if not _route_present(route["providerInstanceId"], route["model"], available):
                 if combo not in unavailable_combos:
                     errors.append(
@@ -369,9 +416,12 @@ def validate(data: dict) -> list[str]:
                 if len(t_tagged) != 1 or t_tagged[0].get("id") != rec_tier:
                     errors.append(f"tierPreset (Simple): exactly one option must carry (Recommended) for '{rec_tier}'")
                 if rec_builder_fam in live_fams:
-                    res = resolve_route(rec_builder_fam, rec_tier)
-                    if not _route_present(res["providerInstanceId"], res["model"], available):
-                        errors.append(f"recommended builder route {res['providerInstanceId']}/{res['model']} not in availableRoutes")
+                    if f"{rec_builder_fam}/{rec_tier}" not in RESOLUTION:
+                        errors.append(f"recommended builder route '{rec_builder_fam}/{rec_tier}' has no configured route")
+                    else:
+                        res = resolve_route(rec_builder_fam, rec_tier)
+                        if not _route_present(res["providerInstanceId"], res["model"], available):
+                            errors.append(f"recommended builder route {res['providerInstanceId']}/{res['model']} not in availableRoutes")
         else:
             if tuple(t_ids) != TIER_PRESET_ORDER:
                 errors.append(f"tierPreset: expected {list(TIER_PRESET_ORDER)}, got {t_ids}")
@@ -392,9 +442,12 @@ def validate(data: dict) -> list[str]:
                         if o.get("label") != want:
                             errors.append(f"tierPreset/{pid}: expected label '{want}', got '{o.get('label')}'")
                 if rec_builder_fam in live_fams and rec_reviewer_fam in live_fams:
-                    resolved = resolve_selection(rec_builder_fam, rec_reviewer_fam, rec_preset, strategy)
-                    for rname in ("builder", "reviewer"):
-                        r = resolved[rname]
+                    for rname, fam in (("builder", rec_builder_fam), ("reviewer", rec_reviewer_fam)):
+                        tier = TIER_PRESETS[rec_preset][rname]
+                        if f"{fam}/{tier}" not in RESOLUTION:
+                            errors.append(f"recommended {rname} route '{fam}/{tier}' has no configured route")
+                            continue
+                        r = resolve_route(fam, tier)
                         if not _route_present(r["providerInstanceId"], r["model"], available):
                             errors.append(
                                 f"recommended {rname} route {r['providerInstanceId']}/{r['model']} not in availableRoutes"
@@ -502,7 +555,11 @@ def main() -> int:
 
     if args.resolve:
         b_fam, r_fam, preset = args.resolve
-        result = resolve_selection(b_fam, None if r_fam == "none" else r_fam, preset, args.strategy)
+        try:
+            result = resolve_selection(b_fam, None if r_fam == "none" else r_fam, preset, args.strategy)
+        except (KeyError, ValueError) as exc:
+            print(json.dumps({"valid": False, "errors": [f"invalid selection: {exc}"]}, indent=2))
+            return 1
         print(json.dumps(result, indent=2))
         return 0
 

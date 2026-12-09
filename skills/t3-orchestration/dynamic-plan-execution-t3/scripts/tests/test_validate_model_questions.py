@@ -32,7 +32,16 @@ FAMILY_LABELS = {
     "codex": "Codex",
     "antigravity": "Antigravity",
     "cursor": "Cursor",
+    "opencode": "OpenCode",
 }
+OPENCODE_FLASH = "opencode/opencode-go/deepseek-v4.1-flash"
+OPENCODE_KIMI = "opencode/opencode-go/kimi-k3.1-pro"
+ROUTES_FIVE = {
+    **ROUTES_ALL,
+    OPENCODE_FLASH: {"providerInstanceId": "opencode", "model": "opencode-go/deepseek-v4.1-flash"},
+    OPENCODE_KIMI: {"providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro"},
+}
+FIVE_FAMILIES = (*FAMILY_ORDER, "opencode")
 PRESET_LABELS = {
     "economy": "Economy — Workhorse builder · Workhorse reviewer",
     "workhorse-mid-review": "Workhorse + Mid Review — Workhorse builder · Mid reviewer",
@@ -537,6 +546,8 @@ def test_fallback_map_uses_ordered_valid_candidates_with_option_hygiene():
         "antigravity/gemini-4-neon",
         "codex/gpt-6-luna",
         "codex/gpt-6.1-terra",
+        "opencode/opencode-go/deepseek-v4.1-flash",
+        "opencode/opencode-go/kimi-k3.1-pro",
     }
     assert expected_sources.issubset(fallback_map.keys())
 
@@ -554,6 +565,89 @@ def test_fallback_map_uses_ordered_valid_candidates_with_option_hygiene():
             if provider == "cursor":
                 assert options.get("fastMode") is False
                 assert "claude" not in model and "gpt-" not in model
+            if provider == "opencode":
+                assert set(options) <= {"variant"}, f"{source}: OpenCode accepts only 'variant', got {options}"
             assert options == resolution_routes[(provider, model)], (
                 f"{source} -> {provider}/{model} options mismatch"
             )
+
+
+def _five_family_payload(**kwargs):
+    payload = _standard_payload(routes=ROUTES_FIVE, families=FIVE_FAMILIES, max_options=5, **kwargs)
+    payload["unavailableCombinations"] = ["opencode/high"]
+    return payload
+
+
+def _four_slot_payload(overflow=("cursor",), displayed=("anthropic", "codex", "antigravity", "opencode")):
+    payload = _standard_payload(routes=ROUTES_FIVE, families=displayed, max_options=4)
+    payload["unavailableCombinations"] = ["opencode/high"]
+    if overflow is not None:
+        payload["overflowFamilies"] = list(overflow)
+    return payload
+
+
+def test_accepts_five_live_families_when_unmapped_opencode_high_is_declared():
+    assert validate(_five_family_payload(builder_fam="opencode", reviewer_fam="codex")) == []
+
+
+def test_undeclared_unmapped_tier_fails_cleanly():
+    payload = _five_family_payload()
+    del payload["unavailableCombinations"]
+    errors = validate(payload)
+    assert any("unsupported tier gap" in e and "opencode/high" in e for e in errors)
+
+    # A recommendation that lands on the unmapped tier reports an error instead of raising
+    recommended_gap = _five_family_payload(reviewer_fam="opencode", tier_preset="high-assurance")
+    errors = validate(recommended_gap)
+    assert any("opencode/high" in e and "recommended" in e for e in errors)
+
+
+def test_submitted_opencode_high_tier_is_rejected_without_substitution():
+    # Positive control: supported OpenCode tiers lock
+    assert validate_submitted_selection("anthropic", "opencode", "balanced", ROUTES_FIVE) == []
+
+    reviewer_errors = validate_submitted_selection("anthropic", "opencode", "high-assurance", ROUTES_FIVE)
+    assert any("opencode/high" in e for e in reviewer_errors)
+    builder_errors = validate_submitted_selection("opencode", None, "high", ROUTES_FIVE, strategy="Simple")
+    assert any("opencode/high" in e for e in builder_errors)
+
+
+def test_opencode_presets_resolve_to_configured_routes_and_variants():
+    flash = ("opencode", "opencode-go/deepseek-v4.1-flash", {"variant": "t3:default"})
+    kimi = ("opencode", "opencode-go/kimi-k3.1-pro", {"variant": "high"})
+
+    def _triple(route):
+        return (route["providerInstanceId"], route["model"], route["options"])
+
+    review = resolve_selection("opencode", "opencode", "workhorse-mid-review")
+    assert (_triple(review["builder"]), _triple(review["reviewer"])) == (flash, kimi)
+    balanced = resolve_selection("opencode", "opencode", "balanced")
+    assert (_triple(balanced["builder"]), _triple(balanced["reviewer"])) == (kimi, kimi)
+
+
+def test_four_slot_host_requires_declared_overflow_for_five_families():
+    undeclared = validate(_four_slot_payload(overflow=None))
+    assert any("capacity" in e and "overflowFamilies" in e for e in undeclared)
+
+    assert validate(_four_slot_payload()) == []
+
+    # Remaining families keep canonical order
+    reordered = _four_slot_payload(displayed=("opencode", "anthropic", "codex", "antigravity"))
+    assert any("fixed canonical order" in e for e in validate(reordered))
+
+
+def test_rejects_hidden_recommended_unknown_over_dropped_or_needless_overflow():
+    hidden = _four_slot_payload(overflow=("codex",), displayed=("anthropic", "antigravity", "cursor", "opencode"))
+    assert any("must not hide recommended" in e for e in validate(hidden))
+
+    unknown = _four_slot_payload(overflow=("cursor", "nope"))
+    assert any("not a live family" in e for e in validate(unknown))
+
+    over_dropped = _four_slot_payload(
+        overflow=("cursor", "antigravity"), displayed=("anthropic", "codex", "opencode")
+    )
+    assert any("exactly 4" in e for e in validate(over_dropped))
+
+    needless = _five_family_payload()
+    needless["overflowFamilies"] = ["cursor"]
+    assert any("must be empty" in e for e in validate(needless))

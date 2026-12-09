@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-22",
-  "familyOrder": ["anthropic", "codex", "antigravity", "cursor"],
+  "version": "2026-12-08",
+  "familyOrder": ["anthropic", "codex", "antigravity", "cursor", "opencode"],
   "families": {
     "anthropic": {
       "label": "Anthropic",
@@ -21,14 +21,19 @@
       "label": "Cursor",
       "providerInstanceId": "cursor",
       "quotaHarness": "cursor"
+    },
+    "opencode": {
+      "label": "OpenCode",
+      "providerInstanceId": "opencode",
+      "quotaHarness": null
     }
   },
   "tiers": {
     "workhorse": {
-      "label": "Workhorse — Haiku / Luna / Gemini 4 Neon / Composer"
+      "label": "Workhorse — Haiku / Luna / Gemini 4 Neon / Composer / DeepSeek Flash"
     },
     "mid": {
-      "label": "Mid — Sonnet / Terra / Sonnet / Grok"
+      "label": "Mid — Sonnet / Terra / Sonnet / Grok / Kimi"
     },
     "high": {
       "label": "High — Opus / Sol / Opus / Grok"
@@ -133,6 +138,18 @@
       "model": "grok-4.6",
       "displayName": "Grok 4.6",
       "defaultOptions": { "effort": "high", "fastMode": false }
+    },
+    "opencode/workhorse": {
+      "providerInstanceId": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "displayName": "OpenCode DeepSeek V4.1 Flash",
+      "defaultOptions": { "variant": "t3:default" }
+    },
+    "opencode/mid": {
+      "providerInstanceId": "opencode",
+      "model": "opencode-go/kimi-k3.1-pro",
+      "displayName": "OpenCode Kimi K3.1 Pro",
+      "defaultOptions": { "variant": "high" }
     }
   },
   "arbiterOrder": [
@@ -192,12 +209,14 @@
     "claudeAgent/claude-haiku-5-5": [
       { "providerInstanceId": "codex", "model": "gpt-6-luna", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
       { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
-      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } }
+      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "options": { "variant": "t3:default" } }
     ],
     "claudeAgent/claude-sonnet-5-5": [
       { "providerInstanceId": "antigravity", "model": "claude-sonnet-5-5", "options": { "thought_level": "medium" } },
       { "providerInstanceId": "codex", "model": "gpt-6.1-terra", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
-      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } }
+      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro", "options": { "variant": "high" } }
     ],
     "claudeAgent/claude-opus-5-5": [
       { "providerInstanceId": "antigravity", "model": "claude-opus-5-5", "options": { "thought_level": "medium" } },
@@ -207,7 +226,8 @@
     "antigravity/claude-sonnet-5-5": [
       { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
       { "providerInstanceId": "codex", "model": "gpt-6.1-terra", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
-      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } }
+      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro", "options": { "variant": "high" } }
     ],
     "antigravity/claude-opus-5-5": [
       { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
@@ -217,16 +237,29 @@
     "antigravity/gemini-4-neon": [
       { "providerInstanceId": "codex", "model": "gpt-6.1-terra", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
       { "providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5", "options": { "effort": "high", "ultracode": false } },
-      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } }
+      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro", "options": { "variant": "high" } }
     ],
     "codex/gpt-6-luna": [
       { "providerInstanceId": "claudeAgent", "model": "claude-haiku-5-5", "options": { "effort": "medium", "ultracode": false } },
       { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
-      { "providerInstanceId": "cursor", "model": "composer-2.5", "options": { "fastMode": false } }
+      { "providerInstanceId": "cursor", "model": "composer-2.5", "options": { "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "options": { "variant": "t3:default" } }
     ],
     "codex/gpt-6.1-terra": [
       { "providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5", "options": { "effort": "high", "ultracode": false } },
       { "providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": { "thought_level": "high" } },
+      { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } },
+      { "providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro", "options": { "variant": "high" } }
+    ],
+    "opencode/opencode-go/deepseek-v4.1-flash": [
+      { "providerInstanceId": "claudeAgent", "model": "claude-haiku-5-5", "options": { "effort": "medium", "ultracode": false } },
+      { "providerInstanceId": "codex", "model": "gpt-6-luna", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
+      { "providerInstanceId": "cursor", "model": "composer-2.5", "options": { "fastMode": false } }
+    ],
+    "opencode/opencode-go/kimi-k3.1-pro": [
+      { "providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5", "options": { "effort": "high", "ultracode": false } },
+      { "providerInstanceId": "codex", "model": "gpt-6.1-terra", "options": { "reasoningEffort": "medium", "serviceTier": "default" } },
       { "providerInstanceId": "cursor", "model": "grok-4.6", "options": { "effort": "high", "fastMode": false } }
     ]
   },
@@ -236,7 +269,8 @@
     "codex/gpt-6-luna": { "providerInstanceId": "codex", "model": "gpt-6.1-terra" },
     "codex/gpt-6.1-terra": { "providerInstanceId": "codex", "model": "gpt-6.1-sol" },
     "antigravity/gemini-4-neon": { "providerInstanceId": "antigravity", "model": "claude-sonnet-5-5" },
-    "antigravity/claude-sonnet-5-5": { "providerInstanceId": "antigravity", "model": "claude-opus-5-5" }
+    "antigravity/claude-sonnet-5-5": { "providerInstanceId": "antigravity", "model": "claude-opus-5-5" },
+    "opencode/opencode-go/deepseek-v4.1-flash": { "providerInstanceId": "opencode", "model": "opencode-go/kimi-k3.1-pro" }
   },
   "quotaThresholds": {
     "lowRemainingPercent": 20.0,

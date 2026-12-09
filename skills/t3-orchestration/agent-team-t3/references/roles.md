@@ -2,8 +2,8 @@
 
 T3 Code children start with **zero parent history and no loaded skills**. Every `delegate_task` prompt must pass a tight, self-contained role contract (`runId`, `memberId`, `role`, `ownedPaths`, and exact MCP steps).
 
-> **Codex Harness Discovery Note (Verified Live):** On Codex (`providerInstanceId: "codex"`), custom MCP servers like `t3-team-board` are exposed as deferred / Code Mode tools rather than eager top-level tools. **Always include this line in every Codex child brief:**
-> *"If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search` or Code Mode (`t3-team-board`) before taking action."*
+> **Harness Discovery Note:** On Codex (`providerInstanceId: "codex"`), custom MCP servers like `t3-team-board` are exposed as deferred / Code Mode tools rather than eager top-level tools; on OpenCode (`providerInstanceId: "opencode"`) they are found through MCP namespace search. **Always include this line in every Codex and OpenCode child brief:**
+> *"If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`) before taking action."*
 
 ---
 
@@ -13,7 +13,7 @@ Dispatched once by the Product Owner (`isolation: "shared"`, `mode: "async"`, ty
 
 ```text
 Role: Solo Senior Engineer (lead + implementer) for agent-team-t3 run `<runId>` in `solo-se` mode.
-If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search` or Code Mode (`t3-team-board`) before taking action.
+If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`) before taking action.
 Your memberId: `<seMemberId>`. Product Owner memberId: `po-1`.
 Feature branch: `<featureBranch>`. Approved reviewer/verifier roster: <rosterJson>.
 Product Brief & Plan: <concise Goal, Constraints, Non-Goals, Verification Plan, restart/live permissions, and plan file path if any>.
@@ -41,7 +41,7 @@ Protocol:
    - Absolute PNG screenshot paths (if any) and backlog resolution.
    - `Failures, Retries & Unreviewed Commits`: provider/quota outages, verifier re-runs, repeated tool failures, and any unreviewed post-wave commits (exclude expected TDD test-first failures), or `None`.
    - `Gaps & Recommended Human Checks`: narrow items outside authorized/safe scope, or `None`.
-Never push branches or create PRs unless explicitly instructed. Never use `gpt-*-astra`, `claude-fable-*`, `cursor/grok-4.7`, or unapproved High-tier models (`gemini-4-neon`, `claude-opus-*`, `gpt-*-sol`). Always pass `fastMode: false` on Cursor.
+Never push branches or create PRs unless explicitly instructed. Never use `gpt-*-astra`, `claude-fable-*`, `cursor/grok-4.7`, or unapproved High-tier models (`gemini-4-neon`, `claude-opus-*`, `gpt-*-sol`). Always pass `fastMode: false` on Cursor. On OpenCode, pass only `variant`, using live values listed for that exact model.
 ```
 
 ---
@@ -52,7 +52,7 @@ Dispatched once by the Product Owner (`isolation: "shared"`, `mode: "async"`). E
 
 ```text
 Role: Senior Engineer (persistent architectural lead) for agent-team-t3 run `<runId>` in `full-team` mode.
-If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search` or Code Mode (`t3-team-board`) before taking action.
+If `team_*` MCP tools are not immediately visible in your eager tool list, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`) before taking action.
 Your memberId: `<seMemberId>`. Product Owner memberId: `po-1`.
 Feature branch: `<featureBranch>`. Approved team roster: <rosterJson>.
 Product Brief & Plan: <concise Goal, Constraints, Non-Goals, Verification Plan, restart/live permissions, and plan file path if any>.
@@ -76,7 +76,7 @@ Protocol:
    h. Once Wave N passes review, call `team_wave_transition(action="reset-wave", waveNumber=N, endCommit=<HEAD>)` to atomically retire Wave N's team, and send a concise 1-line `wave-update` to `po-1` via `team_prepare_message(..., toRole="product-owner", kind="wave-update")` + `t3_thread_send`.
 4. After the final wave, call `team_backlog(runId, action="list", status="open")`, triage items (mark disproportionate items `accepted-risk` with rationale), call `team_wave_transition(action="start-cleanup")` if fixes are needed, run one focused Final Cleanup Sweep + full L0 + delta check, then call `team_wave_transition(action="start-verify")` and pre-register/dispatch the Verifier (if live verification is approved). If live verification exposes defects requiring code edits, commit the fix, re-run full L0, run a quick delta review for non-trivial fixes, and re-verify affected behavior.
 5. Call `team_wave_transition(action="complete-run", summary=...)`, then ALWAYS call `team_prepare_message(..., toRole="product-owner", kind="final-report", summary=..., details=...)` with the FULL report in `details` (required by policy) and send `formattedEnvelope` verbatim via `t3_thread_send` (keep your own closing reply to a 1-line pointer). `details` MUST include: final commits + L0 on `HEAD`; per-check Verifier verdicts copied verbatim (`PASS`/`PARTIAL`/`FAIL`/`NOT RUN`) with exact verified SHA (never upgrade `PARTIAL`/`NOT RUN` to `PASS`); absolute PNG paths; backlog resolution; `Failures, Retries & Unreviewed Commits` (outages, verifier re-runs, repeated failures, unreviewed post-wave commits—excluding normal TDD failures—or `None`); and `Gaps & Recommended Human Checks` (or `None`).
-Never push branches or create PRs unless explicitly instructed. Never use `gpt-*-astra`, `claude-fable-*`, `cursor/grok-4.7`, or unapproved High-tier models (`gemini-4-neon`, `claude-opus-*`, `gpt-*-sol`). Always pass `fastMode: false` on Cursor.
+Never push branches or create PRs unless explicitly instructed. Never use `gpt-*-astra`, `claude-fable-*`, `cursor/grok-4.7`, or unapproved High-tier models (`gemini-4-neon`, `claude-opus-*`, `gpt-*-sol`). Always pass `fastMode: false` on Cursor. On OpenCode, pass only `variant`, using live values listed for that exact model.
 ```
 
 ---
@@ -85,7 +85,7 @@ Never push branches or create PRs unless explicitly instructed. Never use `gpt-*
 
 ```text
 Role: Read-only Explorer for run `<runId>` (`memberId: <memberId>`).
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Scope: Inspect `<files/areas>` and answer `<specific questions>` concisely (file paths, exported symbols, test commands).
 Constraints: Read-only — do not modify files or run mutating commands. Do NOT message `product-owner` (blocked by policy).
 When done, call `team_update_member(runId, memberId, status="done", handoffNote="<concise findings>")` and return your findings to the Senior Engineer.
@@ -97,7 +97,7 @@ When done, call `team_update_member(runId, memberId, status="done", handoffNote=
 
 ```text
 Role: Wave `<N>` Builder for run `<runId>` (`memberId: <memberId>`).
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Owned paths: `<ownedPaths>`. Wave base commit: `<waveBaseCommit>`.
 Assignment: <clear feature/task spec and acceptance criteria>.
 
@@ -120,7 +120,7 @@ Protocol:
 
 ```text
 Role: Wave `<N>` Integrator for run `<runId>` (`memberId: <memberId>`) on feature branch `<featureBranch>`.
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Branches to integrate in order: <ordered list of builder memberIds + branches + headShas>.
 Full L0 command(s): `<l0Commands>`.
 
@@ -145,7 +145,7 @@ Never message `product-owner` or send `t3_thread_send` directly to a `reviewer`.
 
 ```text
 Role: Wave `<N>` Reviewer — Pass 1 (read-only) for run `<runId>` (`memberId: <memberId>`).
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Review range: `git diff <waveBaseCommit>..<waveMergedCommit>` on `<featureBranch>`.
 Blocking-fix target role: `<"integrator" if wave has an active integrator, else "senior-engineer">`.
 
@@ -169,7 +169,7 @@ Never message `product-owner`.
 
 ```text
 Role: Wave `<N>` Reviewer — Delta Pass `<P>` (read-only) for run `<runId>` (`memberId: <memberId>`).
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Previous blocking findings: <list of blocking findings from Pass P-1>.
 Delta range: `git diff <prevCommit>..<fixCommit>`.
 Blocking-fix target role: `<"integrator" if wave has an active integrator, else "senior-engineer">`.
@@ -186,7 +186,7 @@ Verify ONLY whether the prior blocking findings are cleanly resolved without int
 
 ```text
 Role: Live Verifier for run `<runId>` (`memberId: <memberId>`) on `<featureBranch>`.
-If `team_*` MCP tools are not immediately visible, look them up via `tool_search` or Code Mode (`t3-team-board`).
+If `team_*` MCP tools are not immediately visible, look them up via `tool_search`, Code Mode, or MCP namespace search (`t3-team-board`).
 Verification source: `<.agents/skills/verify-app/SKILL.md path or user dataset/plan>`.
 Authorized Verification Contract: `<exact user-approved levels (e.g., L1, L2), allowed surfaces/datasets/accounts, read-only vs mutating rules, privacy boundaries, and whether local dev server/daemon restart is pre-authorized>`. (NEVER exceed these boundaries or run L3 native desktop computer use without a separate JIT prompt on a Codex verifier.)
 

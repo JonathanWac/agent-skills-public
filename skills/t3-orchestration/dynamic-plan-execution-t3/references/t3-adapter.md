@@ -7,7 +7,8 @@ All canonical model IDs, default options, verifier routes, fallback routes, upgr
 - Call `orchestrator_capabilities` once per thread (re-call only on error or a user-named provider change). Use `search` before declaring a requested model unavailable.
 - Require `canRunChildTask: true` (and `canRunCrossProviderChildTask: true` when crossing providers), an authenticated instance, exact catalog model ID, and schema-valid options for every dispatched role.
 - **Options:** Keep Fast off (`fastMode: false` whenever the live schema supports it—check Cursor defaults carefully). Set any exposed `contextWindow` option to its smallest supported value (e.g., `300k` rather than `1m`). Never copy option keys across providers (`defaultOptions` per provider/model live in `config/models.json`, re-verified live).
-- Never route Claude or Codex models through Cursor (`Antigravity` exposes its own routes separately).
+- **OpenCode:** pass only `variant`, using a value the live catalog lists for that exact model (omit options for a model that lists none). Values differ per model, so do not assume `medium` or `max`. Never send `effort`, `ultracode`, `reasoningEffort`, `serviceTier`, `thought_level`, or `fastMode`.
+- Never route Claude or Codex models through Cursor (`Antigravity` and `OpenCode` expose their own routes separately).
 - Do not install tools, authenticate providers, widen permissions, switch billing, or enable overage.
 
 ## Delegation, Waiting & Durable Identity
@@ -16,7 +17,7 @@ All canonical model IDs, default options, verifier routes, fallback routes, upgr
 - **Runtime mode inheritance:** Always omit `runtimeMode` on `delegate_task` so children inherit the parent thread's runtime mode (never pass `auto-accept-edits` or `approval-required` unless the user explicitly requested a supervised child). Re-check this rule after context compaction before reconstructing a `delegate_task` call.
 - **Windows PowerShell `acp-mcp-call` fallback:** When `delegate_task` is absent from MCP tool declarations and invoked via the `acp-mcp-call` CLI fallback on Windows PowerShell 5.1, never pass a raw JSON string directly to `& $env:T3_ACP_MCP_NODE ...` (PowerShell strips/mangles double quotes in native argv and may exit `0` silently without creating a child). Write the JSON payload to a file and invoke via `python -c "import os, subprocess, pathlib; ..."` (or Node `spawnSync`) so exact argv is preserved.
 - Children do not inherit parent history or skills; pass complete role briefs from [prompt-blueprints](prompt-blueprints.md) (including [browser-verification](browser-verification.md) for browser roles).
-- Persist every delegation as `{taskId, childThreadId, link, providerInstanceId, requestedModel, configuredModel, executedModel, options, unit, role}`. `executedModel` is separately attested identity or `null`—never infer it from `configuredModel`. Stop dependent work if identity mismatches the locked route.
+- Persist every delegation as `{taskId, childThreadId, link, providerInstanceId, requestedModel, configuredModel, executedModel, options, unit, role}`. `executedModel` is separately attested identity or `null`—never infer it from `configuredModel` (OpenCode children have been observed returning `null`; record it as unattested). Stop dependent work if identity mismatches the locked route.
 - Follow returned `next` instructions: end the turn when completion wakes this thread (no polling, sleeps, or watchers). Read finished results with `task_status`; a finished turn with active child work is not complete. Surface pending approvals/questions via host UI controls or the child's verbatim `link`.
 - Independently verify changed files and command outputs; never trust child narrative alone.
 
@@ -52,7 +53,7 @@ Within an assignment, only two conditions permit replacing `currentBuilder`:
    - *Convergence/loop triggers:* Any non-convergence trigger in [review-and-verification](review-and-verification.md#oscillation-detection-and-4-way-arbiter) → **Arbiter diagnoses first**; upgrade executes only if Arbiter returns `builder-defect`.
 
 **Replacement protocol:**
-1. Confirm trigger evidence and live availability of the designated route. For usage-limit replacement, walk the source route's ordered `fallbackMap` candidate list and pick the **first** candidate whose provider is live in `orchestrator_capabilities` AND not reported unauthenticated or exhausted by `harness-usage` (when installed). Unknown tiers or no live/authenticated fallback candidate stop for a user decision (Cursor candidates are terminal; no recursive substitution).
+1. Confirm trigger evidence and live availability of the designated route. For usage-limit replacement, walk the source route's ordered `fallbackMap` candidate list and pick the **first** candidate whose provider is live in `orchestrator_capabilities` AND not reported unauthenticated or exhausted by `harness-usage` (when installed). Unknown tiers or no live/authenticated fallback candidate stop for a user decision (Cursor and OpenCode candidates are terminal; no recursive substitution).
 2. Reconcile actual files, completed work, open findings, remaining pass count, and verification scope into durable evidence.
 3. Cancel any active/waiting predecessor with `task_cancel` and confirm non-writing terminal state. If writer ownership is uncertain, stop.
 4. Dispatch **one** replacement builder with the [replacement brief](prompt-blueprints.md#replacement-builder) and update `currentBuilder` + `builderLineage`.
