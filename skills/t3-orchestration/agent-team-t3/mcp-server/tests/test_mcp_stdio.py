@@ -206,32 +206,7 @@ class TestMcpStdioServer(unittest.TestCase):
                     "ownedPaths": ["src/api/"],
                 },
             )
-            client.call_tool(
-                "team_register_member",
-                {
-                    "runId": run_id,
-                    "actorMemberId": "se-1",
-                    "memberId": "int-1",
-                    "role": "integrator",
-                    "waveNumber": 1,
-                    "threadId": "thread-int-1",
-                    "model": "codex/gpt-6.1-terra",
-                },
-            )
-            client.call_tool(
-                "team_register_member",
-                {
-                    "runId": run_id,
-                    "actorMemberId": "se-1",
-                    "memberId": "rev-1",
-                    "role": "reviewer",
-                    "waveNumber": 1,
-                    "threadId": "thread-rev-1",
-                    "model": "codex/gpt-6.1-terra",
-                },
-            )
-
-            # Allowed contract-update steer to working sibling
+            # Allowed contract-update steer to working sibling while in building stage
             _, msg_ok = client.call_tool(
                 "team_prepare_message",
                 {
@@ -260,7 +235,47 @@ class TestMcpStdioServer(unittest.TestCase):
             self.assertFalse(msg_blocked["allowed"])
             self.assertEqual(msg_blocked["escalateTo"], "senior-engineer")
 
-            # Backlog log, list, update
+            # Wave integration -> register integrator -> start-review -> register reviewer
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-integration", "waveNumber": 1},
+            )
+            client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "memberId": "int-1",
+                    "role": "integrator",
+                    "waveNumber": 1,
+                    "threadId": "thread-int-1",
+                    "model": "codex/gpt-6.1-terra",
+                },
+            )
+            client.call_tool(
+                "team_wave_transition",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "action": "start-review",
+                    "waveNumber": 1,
+                    "mergedCommit": "bbb2222",
+                },
+            )
+            client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "memberId": "rev-1",
+                    "role": "reviewer",
+                    "waveNumber": 1,
+                    "threadId": "thread-rev-1",
+                    "model": "codex/gpt-6.1-terra",
+                },
+            )
+
+            # Backlog log, list, update (with actorMemberId)
             _, logged = client.call_tool(
                 "team_backlog",
                 {
@@ -281,6 +296,7 @@ class TestMcpStdioServer(unittest.TestCase):
                 {
                     "runId": run_id,
                     "action": "update",
+                    "actorMemberId": "se-1",
                     "issueId": issue_id,
                     "status": "accepted-risk",
                     "resolutionNote": "Defer to v2",
@@ -288,21 +304,7 @@ class TestMcpStdioServer(unittest.TestCase):
             )
             self.assertEqual(updated["issue"]["status"], "accepted-risk")
 
-            # Wave integration -> review -> reset
-            client.call_tool(
-                "team_wave_transition",
-                {"runId": run_id, "actorMemberId": "se-1", "action": "start-integration", "waveNumber": 1},
-            )
-            client.call_tool(
-                "team_wave_transition",
-                {
-                    "runId": run_id,
-                    "actorMemberId": "se-1",
-                    "action": "start-review",
-                    "waveNumber": 1,
-                    "mergedCommit": "bbb2222",
-                },
-            )
+            # Wave reset
             _, reset = client.call_tool(
                 "team_wave_transition",
                 {
@@ -320,6 +322,18 @@ class TestMcpStdioServer(unittest.TestCase):
             self.assertEqual(roster["currentWave"], 2)
             self.assertEqual(roster["waveStage"], "planning")
             self.assertEqual(len(roster["decisions"]), 1)
+            # Default roster omits message details and exposes hasDetails
+            contract_msgs = [m for m in roster["recentMessages"] if m["kind"] == "contract-update"]
+            self.assertEqual(len(contract_msgs), 1)
+            self.assertNotIn("details", contract_msgs[0])
+            self.assertTrue(contract_msgs[0]["hasDetails"])
+
+            _, roster_full = client.call_tool(
+                "team_roster",
+                {"runId": run_id, "includeMessageDetails": True},
+            )
+            contract_full = [m for m in roster_full["recentMessages"] if m["kind"] == "contract-update"]
+            self.assertEqual(contract_full[0]["details"], "Response now includes campaignSlug: string")
         finally:
             client.close()
 
@@ -389,6 +403,10 @@ class TestMcpStdioServer(unittest.TestCase):
                 {"runId": run_id, "actorMemberId": "se-1", "action": "open-wave", "waveNumber": 1},
             )
             setup_client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-integration", "waveNumber": 1},
+            )
+            setup_client.call_tool(
                 "team_register_member",
                 {
                     "runId": run_id,
@@ -399,6 +417,10 @@ class TestMcpStdioServer(unittest.TestCase):
                     "threadId": "t-int",
                     "model": "codex/gpt-6.1-terra",
                 },
+            )
+            setup_client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-review", "waveNumber": 1},
             )
             for idx in (1, 2, 3):
                 setup_client.call_tool(
@@ -431,7 +453,7 @@ class TestMcpStdioServer(unittest.TestCase):
                                 "arguments": {
                                     "runId": run_id,
                                     "fromMemberId": f"rev-{idx}",
-                                    "toRole": "integrator",
+                                    "toRole": "senior-engineer",
                                     "kind": "review-blocking",
                                     "summary": f"Concurrent finding {idx}",
                                 },
@@ -489,22 +511,21 @@ class TestMcpStdioServer(unittest.TestCase):
             self.assertFalse(resp_pre["result"].get("isError", False))
             self.assertEqual(se_pre["threadId"], "")
 
-            # Bind threadId afterwards
+            # Bind threadId afterwards omitting role and model
             resp_bind, se_bound = client.call_tool(
                 "team_register_member",
                 {
                     "runId": run_id,
                     "actorMemberId": run["poMemberId"],
                     "memberId": "se-1",
-                    "role": "senior-engineer",
                     "threadId": "thread-se-1",
-                    "model": "claudeAgent/claude-sonnet-5-5",
                 },
             )
             self.assertFalse(resp_bind["result"].get("isError", False))
             self.assertEqual(se_bound["threadId"], "thread-se-1")
+            self.assertEqual(se_bound["model"], "claudeAgent/claude-sonnet-5-5")
 
-            # Open wave, mark failed reviewer, complete run, verify final-report details check
+            # Open wave, mark failed reviewer, run cleanup reviewer + verifier, complete run with finalCommit
             client.call_tool(
                 "team_wave_transition",
                 {"runId": run_id, "actorMemberId": "se-1", "action": "open-wave", "waveNumber": 1},
@@ -526,7 +547,13 @@ class TestMcpStdioServer(unittest.TestCase):
             )
             resp_fail, failed = client.call_tool(
                 "team_update_member",
-                {"runId": run_id, "memberId": "rev-1", "status": "failed", "handoffNote": "quota exhausted"},
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "memberId": "rev-1",
+                    "status": "failed",
+                    "handoffNote": "quota exhausted",
+                },
             )
             self.assertFalse(resp_fail["result"].get("isError", False))
             self.assertEqual(failed["status"], "failed")
@@ -537,8 +564,53 @@ class TestMcpStdioServer(unittest.TestCase):
             )
             client.call_tool(
                 "team_wave_transition",
-                {"runId": run_id, "actorMemberId": "se-1", "action": "complete-run", "summary": "Done"},
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-cleanup"},
             )
+            resp_rclean, rclean = client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "memberId": "rev-cleanup",
+                    "role": "reviewer",
+                    "threadId": "t-rclean",
+                    "model": "codex/gpt-6.1-terra",
+                },
+            )
+            self.assertFalse(resp_rclean["result"].get("isError", False))
+            self.assertEqual(rclean["waveNumber"], 0)
+
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-verify"},
+            )
+            client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "memberId": "ver-1",
+                    "role": "verifier",
+                    "threadId": "t-ver1",
+                    "model": "codex/gpt-6-luna",
+                },
+            )
+            client.call_tool(
+                "team_update_member",
+                {"runId": run_id, "memberId": "ver-1", "status": "done", "headSha": "111aaaa"},
+            )
+            _, done = client.call_tool(
+                "team_wave_transition",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "action": "complete-run",
+                    "finalCommit": "222bbbb",
+                    "summary": "Done",
+                },
+            )
+            self.assertEqual(done["waveStage"], "completed")
+            self.assertIn("unverifiedCommitDelta", done)
 
             _, bad_rep = client.call_tool(
                 "team_prepare_message",

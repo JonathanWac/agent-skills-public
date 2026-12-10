@@ -213,8 +213,10 @@ def _row_to_issue(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def _row_to_message(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+def _row_to_message(row: sqlite3.Row, *, include_details: bool = True) -> dict[str, Any]:
+    raw_details = row["details"]
+    has_details = bool(raw_details is not None and str(raw_details).strip())
+    payload: dict[str, Any] = {
         "messageId": row["message_id"],
         "runId": row["run_id"],
         "waveNumber": row["wave_number"],
@@ -222,11 +224,14 @@ def _row_to_message(row: sqlite3.Row) -> dict[str, Any]:
         "toMemberId": row["to_member_id"],
         "kind": row["kind"],
         "summary": row["summary"],
-        "details": row["details"],
+        "hasDetails": has_details,
         "allowed": bool(row["allowed"]),
         "rejectionReason": row["rejection_reason"],
         "createdAt": row["created_at"],
     }
+    if include_details:
+        payload["details"] = raw_details
+    return payload
 
 
 class TeamStore:
@@ -956,12 +961,32 @@ class TeamStore:
                 )
             return closed_ids
 
+    def find_latest_verifier_with_sha(
+        self,
+        run_id: str,
+        *,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any] | None:
+        with self._use_conn(conn, write=False) as c:
+            row = c.execute(
+                """
+                SELECT * FROM members
+                WHERE run_id = ? AND role = 'verifier' AND status != 'failed'
+                  AND head_sha IS NOT NULL AND TRIM(head_sha) != ''
+                ORDER BY updated_at DESC, created_at DESC, rowid DESC
+                LIMIT 1
+                """,
+                (run_id,),
+            ).fetchone()
+            return _row_to_member(row) if row is not None else None
+
     def get_roster_snapshot(
         self,
         run_id: str,
         *,
         include_retired: bool = False,
         include_recent_messages: int = 10,
+        include_message_details: bool = False,
     ) -> dict[str, Any]:
         with self._use_conn(None, write=False) as c:
             run = self.get_run(run_id, conn=c)
@@ -987,7 +1012,10 @@ class TeamStore:
                 """,
                 (run_id, max(0, int(include_recent_messages))),
             ).fetchall()
-            recent_messages = [_row_to_message(r) for r in reversed(recent_rows)]
+            recent_messages = [
+                _row_to_message(r, include_details=include_message_details)
+                for r in reversed(recent_rows)
+            ]
             return {
                 "runId": run["runId"],
                 "projectRoot": run["projectRoot"],

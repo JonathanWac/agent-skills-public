@@ -165,13 +165,47 @@ class TestTeamPolicy(unittest.TestCase):
 
     def test_worker_to_po_firewall_enforced(self) -> None:
         se_id = self._register_se_and_open_wave1()
-        worker_roles = ["explorer", "builder", "integrator", "reviewer", "verifier"]
-        for role in worker_roles:
+        role_steps = [
+            ("explorer", 1, None),
+            ("builder", 1, None),
+            ("integrator", 1, "start-integration"),
+            ("reviewer", 1, "start-review"),
+            ("verifier", None, "verify"),
+        ]
+        for role, wave_num, transition in role_steps:
+            if transition == "start-integration":
+                self.policy.wave_transition(
+                    run_id=self.run_id,
+                    actor_member_id=se_id,
+                    action="start-integration",
+                    wave_number=1,
+                )
+            elif transition == "start-review":
+                self.policy.wave_transition(
+                    run_id=self.run_id,
+                    actor_member_id=se_id,
+                    action="start-review",
+                    wave_number=1,
+                    merged_commit="2222222",
+                )
+            elif transition == "verify":
+                self.policy.wave_transition(
+                    run_id=self.run_id,
+                    actor_member_id=se_id,
+                    action="reset-wave",
+                    wave_number=1,
+                    end_commit="2222222",
+                )
+                self.policy.wave_transition(
+                    run_id=self.run_id,
+                    actor_member_id=se_id,
+                    action="start-verify",
+                )
             m = self.policy.register_member(
                 run_id=self.run_id,
                 actor_member_id=se_id,
                 role=role,
-                wave_number=1,
+                wave_number=wave_num,
                 thread_id=f"thread-{role}",
                 model="codex/gpt-6-luna",
                 member_id=f"m-{role}",
@@ -189,10 +223,16 @@ class TestTeamPolicy(unittest.TestCase):
 
         snapshot = self.store.get_roster_snapshot(self.run_id, include_recent_messages=20)
         rejected = [msg for msg in snapshot["recentMessages"] if not msg["allowed"]]
-        self.assertEqual(len(rejected), len(worker_roles))
+        self.assertEqual(len(rejected), len(role_steps))
 
     def test_no_thread_send_to_reviewer_enforced(self) -> None:
         se_id = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-integration",
+            wave_number=1,
+        )
         self.policy.register_member(
             run_id=self.run_id,
             actor_member_id=se_id,
@@ -201,6 +241,13 @@ class TestTeamPolicy(unittest.TestCase):
             thread_id="thread-int",
             model="codex/gpt-6.1-terra",
             member_id="int-1",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-review",
+            wave_number=1,
+            merged_commit="2222222",
         )
         self.policy.register_member(
             run_id=self.run_id,
@@ -312,6 +359,12 @@ class TestTeamPolicy(unittest.TestCase):
 
     def test_review_round_cap_enforced_across_messages_and_registrations(self) -> None:
         se_id = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-integration",
+            wave_number=1,
+        )
         self.policy.register_member(
             run_id=self.run_id,
             actor_member_id=se_id,
@@ -320,6 +373,13 @@ class TestTeamPolicy(unittest.TestCase):
             thread_id="thread-int",
             model="codex/gpt-6.1-terra",
             member_id="int-1",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-review",
+            wave_number=1,
+            merged_commit="2222222",
         )
         self.policy.register_member(
             run_id=self.run_id,
@@ -333,7 +393,7 @@ class TestTeamPolicy(unittest.TestCase):
         r1 = self.policy.prepare_message(
             run_id=self.run_id,
             from_member_id="reviewer-1",
-            to_role="integrator",
+            to_role="senior-engineer",
             kind="review-blocking",
             summary="Missing null check",
         )
@@ -354,7 +414,7 @@ class TestTeamPolicy(unittest.TestCase):
         r2 = self.policy.prepare_message(
             run_id=self.run_id,
             from_member_id="reviewer-2",
-            to_role="integrator",
+            to_role="senior-engineer",
             kind="review-blocking",
             summary="Null check fixed, boundary off by 1",
         )
@@ -375,7 +435,7 @@ class TestTeamPolicy(unittest.TestCase):
         r3 = self.policy.prepare_message(
             run_id=self.run_id,
             from_member_id="reviewer-3",
-            to_role="integrator",
+            to_role="senior-engineer",
             kind="review-blocking",
             summary="Still failing",
         )
@@ -815,8 +875,14 @@ class TestTeamPolicy(unittest.TestCase):
         self.assertFalse(b3["allowed"])
         self.assertEqual(b3["escalateTo"], "senior-engineer")
 
-    def test_reviewer_cannot_bypass_active_integrator_for_review_blocking(self) -> None:
+    def test_reviewer_routes_review_blocking_to_se_and_blocks_direct_integrator(self) -> None:
         se_id = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-integration",
+            wave_number=1,
+        )
         self.policy.register_member(
             run_id=self.run_id,
             actor_member_id=se_id,
@@ -825,6 +891,13 @@ class TestTeamPolicy(unittest.TestCase):
             thread_id="thread-int1",
             model="codex/gpt-6.1-terra",
             member_id="int-1",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-review",
+            wave_number=1,
+            merged_commit="2222222",
         )
         self.policy.register_member(
             run_id=self.run_id,
@@ -835,15 +908,28 @@ class TestTeamPolicy(unittest.TestCase):
             model="codex/gpt-6.1-terra",
             member_id="r1",
         )
-        res = self.policy.prepare_message(
+        # Direct reviewer -> integrator is rejected to avoid wakeup races
+        direct = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="r1",
+            to_role="integrator",
+            kind="review-blocking",
+            summary="Should route via SE",
+        )
+        self.assertFalse(direct["allowed"])
+        self.assertIn("senior-engineer", direct["reason"].lower())
+
+        # Reviewer -> senior-engineer succeeds even when an active integrator exists
+        via_se = self.policy.prepare_message(
             run_id=self.run_id,
             from_member_id="r1",
             to_role="senior-engineer",
             kind="review-blocking",
-            summary="Should go to integrator",
+            summary="Blocker routed cleanly to SE",
         )
-        self.assertFalse(res["allowed"])
-        self.assertIn("integrator", res["reason"].lower())
+        self.assertTrue(via_se["allowed"])
+        self.assertEqual(via_se["recommendedMode"], "queue")
+        self.assertEqual(via_se["roundCount"], 1)
 
     def test_complete_run_rejected_before_any_wave_runs(self) -> None:
         self.policy.register_member(
@@ -915,16 +1001,15 @@ class TestTeamPolicy(unittest.TestCase):
             )
         self.assertEqual(ctx_se2.exception.code, "conflict")
 
-        # PO binds threadId onto se-1 without conflict
+        # PO binds threadId onto se-1 without repeating role/model
         bound_se = self.policy.register_member(
             run_id=self.run_id,
             actor_member_id=self.po_id,
-            role="senior-engineer",
             thread_id="thread-se-1",
-            model="claudeAgent/claude-sonnet-5-5",
             member_id="se-1",
         )
         self.assertEqual(bound_se["threadId"], "thread-se-1")
+        self.assertEqual(bound_se["model"], "claudeAgent/claude-sonnet-5-5")
 
         # Now PO -> SE messaging succeeds
         ans = self.policy.prepare_message(
@@ -942,12 +1027,19 @@ class TestTeamPolicy(unittest.TestCase):
             self.policy.register_member(
                 run_id=self.run_id,
                 actor_member_id=self.po_id,
-                role="senior-engineer",
                 thread_id="thread-se-other",
-                model="claudeAgent/claude-sonnet-5-5",
                 member_id="se-1",
             )
         self.assertEqual(ctx_rebind.exception.code, "conflict")
+
+        # Transition to start-review before registering reviewers
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id="se-1",
+            action="start-review",
+            wave_number=1,
+            merged_commit="2222222",
+        )
 
         # Pre-registering and binding 3 reviewers must NOT count binding as a second pass
         for idx in (1, 2, 3):
@@ -964,10 +1056,7 @@ class TestTeamPolicy(unittest.TestCase):
             bound_rev = self.policy.register_member(
                 run_id=self.run_id,
                 actor_member_id="se-1",
-                role="reviewer",
-                wave_number=1,
                 thread_id=f"thread-rev-{idx}",
-                model="codex/gpt-6.1-terra",
                 member_id=f"rev-{idx}",
             )
             self.assertEqual(bound_rev["threadId"], f"thread-rev-{idx}")
@@ -1029,7 +1118,17 @@ class TestTeamPolicy(unittest.TestCase):
             details="Full report body persisted on board.",
         )
         self.assertTrue(ok["allowed"])
-        snap = self.store.get_roster_snapshot(self.run_id, include_recent_messages=5)
+        snap_compact = self.store.get_roster_snapshot(self.run_id, include_recent_messages=5)
+        final_compact = [m for m in snap_compact["recentMessages"] if m["kind"] == "final-report" and m["allowed"]]
+        self.assertEqual(len(final_compact), 1)
+        self.assertNotIn("details", final_compact[0])
+        self.assertTrue(final_compact[0]["hasDetails"])
+
+        snap = self.store.get_roster_snapshot(
+            self.run_id,
+            include_recent_messages=5,
+            include_message_details=True,
+        )
         final_msgs = [m for m in snap["recentMessages"] if m["kind"] == "final-report" and m["allowed"]]
         self.assertEqual(len(final_msgs), 1)
         self.assertEqual(final_msgs[0]["details"], "Full report body persisted on board.")
@@ -1220,6 +1319,431 @@ class TestTeamPolicy(unittest.TestCase):
         self.assertEqual(self.store.get_member(r2_id, run2["poMemberId"])["status"], "retired")
         self.assertEqual(self.store.get_member(r2_id, "se-1")["status"], "retired")
         self.assertEqual(self.store.get_member(r2_id, "b1")["status"], "retired")
+
+    def test_cleanup_and_verifying_post_wave_builder_and_reviewer(self) -> None:
+        se_id = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-review",
+            wave_number=1,
+            merged_commit="111aaaa",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="reset-wave",
+            wave_number=1,
+            end_commit="111aaaa",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-cleanup",
+        )
+
+        # Rejects phantom waveNumber >= 1 during cleanup
+        with self.assertRaises(TeamBoardError) as ctx_phantom:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=se_id,
+                role="reviewer",
+                wave_number=2,
+                thread_id="t-bad",
+                model="codex/gpt-6.1-terra",
+                member_id="rev-phantom",
+            )
+        self.assertEqual(ctx_phantom.exception.code, "invalid_argument")
+
+        # Cleanup builder & reviewer omit waveNumber or pass 0 -> stored as waveNumber=0
+        b_clean = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="builder",
+            thread_id="t-bclean",
+            model="opencode/opencode-go/deepseek-v4.1-flash",
+            member_id="builder-cleanup",
+        )
+        self.assertEqual(b_clean["waveNumber"], 0)
+
+        r_clean = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="reviewer",
+            wave_number=0,
+            thread_id="t-rclean",
+            model="codex/gpt-6.1-terra",
+            member_id="reviewer-cleanup",
+        )
+        self.assertEqual(r_clean["waveNumber"], 0)
+
+        # Post-wave reviewer can send review-blocking to SE without creating a phantom wave 0 row
+        blk = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="reviewer-cleanup",
+            to_role="senior-engineer",
+            kind="review-blocking",
+            summary="Cleanup fix missed null guard",
+        )
+        self.assertTrue(blk["allowed"])
+        self.assertEqual(blk["roundCount"], 1)
+        self.assertIsNone(self.store.get_wave(self.run_id, 0))
+
+        # Post-wave reviewer can log backlog issue with waveNumber=0
+        iss = self.policy.manage_backlog(
+            run_id=self.run_id,
+            action="log",
+            wave_number=0,
+            reported_by="reviewer-cleanup",
+            severity="polish",
+            files=["src/a.py"],
+            summary="Minor copy tweak",
+        )
+        self.assertEqual(iss["issue"]["waveNumber"], 0)
+        self.policy.manage_backlog(
+            run_id=self.run_id,
+            action="update",
+            actor_member_id=se_id,
+            issue_id=iss["issue"]["issueId"],
+            status="fixed",
+            resolution_note="Tweaked copy",
+        )
+
+        # Verifying stage also supports post-verify fix builder and delta reviewer
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-verify",
+        )
+        b_ver = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="builder",
+            thread_id="t-bver",
+            model="codex/gpt-6-luna",
+            member_id="builder-post-verify",
+        )
+        self.assertEqual(b_ver["waveNumber"], 0)
+        r_ver = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="reviewer",
+            thread_id="t-rver",
+            model="codex/gpt-6.1-terra",
+            member_id="reviewer-post-verify",
+        )
+        self.assertEqual(r_ver["waveNumber"], 0)
+
+    def test_complete_run_rejects_open_backlog_and_warns_on_unverified_commit_delta(self) -> None:
+        se_id = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-review",
+            wave_number=1,
+            merged_commit="aaaa111",
+        )
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="reviewer",
+            wave_number=1,
+            thread_id="t-rev1",
+            model="codex/gpt-6.1-terra",
+            member_id="rev-1",
+        )
+        logged = self.policy.manage_backlog(
+            run_id=self.run_id,
+            action="log",
+            wave_number=1,
+            reported_by="rev-1",
+            severity="minor",
+            files=["src/x.py"],
+            summary="Untriaged issue",
+        )
+        issue_id = logged["issue"]["issueId"]
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="reset-wave",
+            wave_number=1,
+            end_commit="aaaa111",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="start-verify",
+        )
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            role="verifier",
+            thread_id="t-ver1",
+            model="claudeAgent/claude-sonnet-5-5",
+            member_id="ver-1",
+        )
+        self.policy.update_member(
+            run_id=self.run_id,
+            member_id="ver-1",
+            status="done",
+            head_sha="aaaa111",
+            handoff_note="L1 PASS on aaaa111",
+        )
+
+        # Open backlog blocks complete-run
+        with self.assertRaises(TeamBoardError) as ctx_open:
+            self.policy.wave_transition(
+                run_id=self.run_id,
+                actor_member_id=se_id,
+                action="complete-run",
+                final_commit="bbbb222",
+            )
+        self.assertEqual(ctx_open.exception.code, "open_backlog")
+
+        # accepted-risk/wontfix require non-empty resolutionNote
+        with self.assertRaises(TeamBoardError) as ctx_note:
+            self.policy.manage_backlog(
+                run_id=self.run_id,
+                action="update",
+                actor_member_id=se_id,
+                issue_id=issue_id,
+                status="accepted-risk",
+                resolution_note="   ",
+            )
+        self.assertEqual(ctx_note.exception.code, "invalid_argument")
+
+        # Resolve backlog item, then complete-run with a newer final_commit -> warns unverifiedCommitDelta
+        self.policy.manage_backlog(
+            run_id=self.run_id,
+            action="update",
+            actor_member_id=se_id,
+            issue_id=issue_id,
+            status="accepted-risk",
+            resolution_note="Low-risk cosmetic issue deferred",
+        )
+        done = self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se_id,
+            action="complete-run",
+            final_commit="bbbb222",
+            summary="Done with doc fix",
+        )
+        self.assertEqual(done["waveStage"], "completed")
+        self.assertEqual(done["finalCommit"], "bbbb222")
+        self.assertIn("unverifiedCommitDelta", done)
+        self.assertEqual(done["unverifiedCommitDelta"]["latestVerifierHeadSha"], "aaaa111")
+
+        # Matching prefix commit produces no unverifiedCommitDelta
+        run2 = self.store.init_run(
+            project_root="/repo/app",
+            feature_branch="feat/match",
+            goal="Verify matching SHA",
+            constraints=[],
+            non_goals=[],
+            verification_plan="L0",
+            po_thread_id="t-po-2",
+        )
+        r2_id = run2["runId"]
+        self.policy.register_member(
+            run_id=r2_id,
+            actor_member_id=run2["poMemberId"],
+            role="senior-engineer",
+            thread_id="t-se-2",
+            model="codex/gpt-6.1-terra",
+            member_id="se-1",
+        )
+        self.policy.wave_transition(run_id=r2_id, actor_member_id="se-1", action="open-wave", wave_number=1)
+        self.policy.wave_transition(run_id=r2_id, actor_member_id="se-1", action="start-review", wave_number=1)
+        self.policy.wave_transition(run_id=r2_id, actor_member_id="se-1", action="reset-wave", wave_number=1)
+        self.policy.wave_transition(run_id=r2_id, actor_member_id="se-1", action="start-verify")
+        self.policy.register_member(
+            run_id=r2_id,
+            actor_member_id="se-1",
+            role="verifier",
+            thread_id="t-v2",
+            model="codex/gpt-6-luna",
+            member_id="ver-1",
+        )
+        self.policy.update_member(run_id=r2_id, member_id="ver-1", status="done", head_sha="deadbee")
+        done2 = self.policy.wave_transition(
+            run_id=r2_id,
+            actor_member_id="se-1",
+            action="complete-run",
+            final_commit="deadbeef1234",
+        )
+        self.assertNotIn("unverifiedCommitDelta", done2)
+
+    def test_register_member_stage_compatibility_and_actor_guards(self) -> None:
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            role="senior-engineer",
+            thread_id="t-se",
+            model="codex/gpt-6.1-terra",
+            member_id="se-1",
+        )
+        # In planning: builder, integrator, reviewer, verifier are blocked; explorer is allowed
+        for bad_role in ("builder", "integrator", "reviewer", "verifier"):
+            with self.assertRaises(TeamBoardError) as ctx:
+                self.policy.register_member(
+                    run_id=self.run_id,
+                    actor_member_id="se-1",
+                    role=bad_role,
+                    wave_number=1 if bad_role != "verifier" else None,
+                    thread_id=f"t-{bad_role}",
+                    model="codex/gpt-6-luna",
+                )
+            self.assertEqual(ctx.exception.code, "invalid_transition", msg=f"{bad_role} should fail in planning")
+
+        exp = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id="se-1",
+            role="explorer",
+            thread_id="t-exp",
+            model="codex/gpt-6-luna",
+            member_id="exp-1",
+        )
+        self.assertEqual(exp["role"], "explorer")
+
+        self.policy.wave_transition(run_id=self.run_id, actor_member_id="se-1", action="open-wave", wave_number=1)
+        # Mismatched waveNumber in building is rejected
+        with self.assertRaises(TeamBoardError) as ctx_w:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id="se-1",
+                role="builder",
+                wave_number=2,
+                thread_id="t-b2",
+                model="codex/gpt-6-luna",
+            )
+        self.assertEqual(ctx_w.exception.code, "invalid_transition")
+
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id="se-1",
+            role="builder",
+            wave_number=1,
+            thread_id="t-b1",
+            model="codex/gpt-6-luna",
+            member_id="b1",
+        )
+        # Builder cannot update SE or triage backlog
+        with self.assertRaises(TeamBoardError) as ctx_upd:
+            self.policy.update_member(
+                run_id=self.run_id,
+                actor_member_id="b1",
+                member_id="se-1",
+                status="failed",
+            )
+        self.assertEqual(ctx_upd.exception.code, "forbidden")
+
+        iss = self.policy.manage_backlog(
+            run_id=self.run_id,
+            action="log",
+            wave_number=1,
+            reported_by="b1",
+            severity="minor",
+            summary="Small note",
+        )
+        with self.assertRaises(TeamBoardError) as ctx_bl:
+            self.policy.manage_backlog(
+                run_id=self.run_id,
+                action="update",
+                actor_member_id="b1",
+                issue_id=iss["issue"]["issueId"],
+                status="wontfix",
+                resolution_note="Builder trying to close",
+            )
+        self.assertEqual(ctx_bl.exception.code, "forbidden")
+
+        # SE marks b1 failed -> failed member blocked from record_decision and backlog log
+        self.policy.update_member(
+            run_id=self.run_id,
+            actor_member_id="se-1",
+            member_id="b1",
+            status="failed",
+            handoff_note="quota error",
+        )
+        with self.assertRaises(TeamBoardError) as ctx_dec:
+            self.policy.record_decision(
+                run_id=self.run_id,
+                author_member_id="b1",
+                topic="Dead",
+                decision="Should fail",
+            )
+        self.assertEqual(ctx_dec.exception.code, "forbidden")
+
+        with self.assertRaises(TeamBoardError) as ctx_log:
+            self.policy.manage_backlog(
+                run_id=self.run_id,
+                action="log",
+                wave_number=1,
+                reported_by="b1",
+                severity="minor",
+                summary="From dead builder",
+            )
+        self.assertEqual(ctx_log.exception.code, "forbidden")
+
+    def test_se_crash_recovery_replacement_flow(self) -> None:
+        se1 = self._register_se_and_open_wave1()
+        # Simulate se-1 dying mid-wave: PO marks se-1 failed
+        failed_se1 = self.policy.update_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            member_id=se1,
+            status="failed",
+            handoff_note="SE thread exhausted context mid-Wave 1",
+        )
+        self.assertEqual(failed_se1["status"], "failed")
+
+        # Failed se-1 can no longer transition waves
+        with self.assertRaises(TeamBoardError) as ctx_dead_se:
+            self.policy.wave_transition(
+                run_id=self.run_id,
+                actor_member_id=se1,
+                action="start-review",
+                wave_number=1,
+            )
+        self.assertEqual(ctx_dead_se.exception.code, "forbidden")
+
+        # PO pre-registers replacement se-2 during active building stage and binds threadId omitting role/model
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            role="senior-engineer",
+            model="claudeAgent/claude-sonnet-5-5",
+            member_id="se-2",
+        )
+        se2 = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            member_id="se-2",
+            thread_id="thread-se-2",
+        )
+        self.assertEqual(se2["threadId"], "thread-se-2")
+
+        # se-2 resumes Wave 1 cleanly to completion
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id="se-2",
+            action="start-review",
+            wave_number=1,
+            merged_commit="abc1234",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id="se-2",
+            action="reset-wave",
+            wave_number=1,
+            end_commit="abc1234",
+        )
+        done = self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id="se-2",
+            action="complete-run",
+            summary="Resumed and completed by se-2",
+        )
+        self.assertEqual(done["waveStage"], "completed")
 
 
 if __name__ == "__main__":

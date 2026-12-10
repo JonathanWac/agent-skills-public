@@ -300,6 +300,85 @@ class TestTeamStore(unittest.TestCase):
         )
         self.assertEqual(total, 40)
 
+    def test_roster_omits_message_details_by_default_and_finds_latest_verifier(self) -> None:
+        store = TeamStore(self.tmp_dir / "compact.db")
+        run = store.init_run(
+            project_root="/repo/app",
+            feature_branch="feat/compact",
+            goal="Compact roster test",
+            constraints=[],
+            non_goals=[],
+            verification_plan="L0",
+            po_thread_id="thread-po",
+        )
+        run_id = run["runId"]
+        store.register_member(
+            run_id=run_id,
+            role="senior-engineer",
+            thread_id="thread-se",
+            model="codex/gpt-6.1-terra",
+            member_id="se-1",
+        )
+        store.log_message(
+            run_id=run_id,
+            wave_number=1,
+            from_member_id="se-1",
+            to_member_id="po-1",
+            kind="final-report",
+            summary="Done",
+            details="Very long report body",
+            allowed=True,
+        )
+        store.log_message(
+            run_id=run_id,
+            wave_number=1,
+            from_member_id="se-1",
+            to_member_id="po-1",
+            kind="wave-update",
+            summary="Wave 1 ok",
+            details=None,
+            allowed=True,
+        )
+
+        compact = store.get_roster_snapshot(run_id, include_recent_messages=5)
+        self.assertEqual(len(compact["recentMessages"]), 2)
+        self.assertNotIn("details", compact["recentMessages"][0])
+        self.assertTrue(compact["recentMessages"][0]["hasDetails"])
+        self.assertNotIn("details", compact["recentMessages"][1])
+        self.assertFalse(compact["recentMessages"][1]["hasDetails"])
+
+        detailed = store.get_roster_snapshot(
+            run_id,
+            include_recent_messages=5,
+            include_message_details=True,
+        )
+        self.assertEqual(detailed["recentMessages"][0]["details"], "Very long report body")
+        self.assertIsNone(detailed["recentMessages"][1]["details"])
+
+        # Latest non-failed verifier with non-empty headSha
+        self.assertIsNone(store.find_latest_verifier_with_sha(run_id))
+        store.register_member(
+            run_id=run_id,
+            role="verifier",
+            thread_id="t-v1",
+            model="codex/gpt-6-luna",
+            member_id="ver-1",
+        )
+        store.update_member(run_id=run_id, member_id="ver-1", status="done", head_sha="aaa1111")
+        store.register_member(
+            run_id=run_id,
+            role="verifier",
+            thread_id="t-v2",
+            model="codex/gpt-6-luna",
+            member_id="ver-2",
+        )
+        store.update_member(run_id=run_id, member_id="ver-2", status="failed", head_sha="bbb2222")
+        latest = store.find_latest_verifier_with_sha(run_id)
+        self.assertIsNotNone(latest)
+        assert latest is not None
+        self.assertEqual(latest["memberId"], "ver-1")
+        self.assertEqual(latest["headSha"], "aaa1111")
+
 
 if __name__ == "__main__":
     unittest.main()

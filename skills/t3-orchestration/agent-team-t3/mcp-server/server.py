@@ -106,9 +106,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "team_register_member",
         "description": (
             "Register a delegated agent onto the team roster (omit threadId to pre-register before delegate_task, "
-            "then call again with the same memberId and threadId to bind it). "
+            "then call again with memberId and threadId to bind it—role and model are optional when binding an existing memberId). "
             "Contract: product-owner may register ONLY senior-engineer; only senior-engineer may register wave roles; "
-            "reviewer passes are capped per wave (excluding status='failed')."
+            "during cleanup/verifying stages, omit waveNumber or pass 0 for post-wave builders/reviewers; "
+            "reviewer passes are capped per wave/stage (excluding status='failed')."
         ),
         "inputSchema": {
             "type": "object",
@@ -127,13 +128,14 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "ownedPaths": {"type": "array", "items": {"type": "string"}},
                 "taskSummary": {"type": "string"},
             },
-            "required": ["runId", "actorMemberId", "role", "model"],
+            "required": ["runId", "actorMemberId"],
         },
     },
     {
         "name": "team_roster",
         "description": (
             "Read a compact snapshot of the run (goal, constraints, active wave, members, pre-declared decisions, open backlog count, recent messages). "
+            "recentMessages omits full details by default to keep snapshots compact (pass includeMessageDetails=true to inspect message details). "
             "Contract: Every builder/integrator/reviewer reads this on start to stay aligned with recorded contracts."
         ),
         "inputSchema": {
@@ -142,6 +144,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "runId": {"type": "string"},
                 "includeRetired": {"type": "boolean", "default": False},
                 "includeRecentMessages": {"type": "integer", "minimum": 0, "default": 10},
+                "includeMessageDetails": {"type": "boolean", "default": False},
             },
             "required": ["runId"],
         },
@@ -149,13 +152,15 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "team_update_member",
         "description": (
-            "Update your own member status, worktree branch, committed headSha, and concise handoffNote. "
-            "Contract: Builders must commit worktree changes and run scoped L0 before marking status='ready'; retired members cannot update."
+            "Update your own member status, worktree branch, committed headSha, and concise handoffNote "
+            "(or pass actorMemberId when PO marks SE failed or SE marks a wave member failed). "
+            "Contract: Builders must commit changes and run scoped L0 before marking status='ready'; retired/failed members cannot update."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "runId": {"type": "string"},
+                "actorMemberId": {"type": "string"},
                 "memberId": {"type": "string"},
                 "status": {"type": "string", "enum": ["active", "working", "ready", "blocked", "done", "failed"]},
                 "branch": {"type": "string"},
@@ -189,8 +194,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": (
             "Policy gatekeeper and audit logger before calling t3_thread_send. "
             "Contract: Enforces PO firewall (wave roles cannot message PO), forbids t3_thread_send to reviewers, "
-            "allows builder contract-update steer ONLY while target is working, requires non-empty details on final-report, "
-            "and caps wave review-blocking rounds at 2."
+            "routes all reviewer review-blocking findings to senior-engineer, allows builder contract-update steer ONLY while target is working, "
+            "requires non-empty details on final-report, and caps wave/post-wave review-blocking rounds at 2."
         ),
         "inputSchema": {
             "type": "object",
@@ -210,13 +215,15 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "team_backlog",
         "description": (
             "Log, list, or resolve persistent non-blocking Cleanup Backlog issues (minor, edge-case, polish, tech-debt). "
-            "Contract: Reviewers log non-failing findings here instead of blocking waves; Senior Engineer triages them in the Final Cleanup Sweep."
+            "Contract: Reviewers log non-failing findings here instead of blocking waves; Senior Engineer triages all open items before complete-run "
+            "(accepted-risk/wontfix require a non-empty resolutionNote)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "runId": {"type": "string"},
                 "action": {"type": "string", "enum": ["log", "list", "update"]},
+                "actorMemberId": {"type": "string"},
                 "waveNumber": {"type": "integer", "minimum": 0},
                 "reportedBy": {"type": "string"},
                 "severity": {"type": "string", "enum": ["minor", "edge-case", "polish", "tech-debt"]},
@@ -234,7 +241,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "team_wave_transition",
         "description": (
             "Control wave lifecycle transitions and atomic reset-wave member retirement. "
-            "Contract: Only senior-engineer may open/integrate/review/reset/cleanup/verify/complete waves; product-owner may only call abort-run."
+            "Contract: Only senior-engineer may open/integrate/review/reset/cleanup/verify/complete waves; product-owner may only call abort-run. "
+            "complete-run rejects runs with open backlog items and warns when finalCommit differs from the latest verifier headSha."
         ),
         "inputSchema": {
             "type": "object",
@@ -259,6 +267,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "baseCommit": {"type": "string"},
                 "mergedCommit": {"type": "string"},
                 "endCommit": {"type": "string"},
+                "finalCommit": {"type": "string"},
                 "summary": {"type": "string"},
             },
             "required": ["runId", "actorMemberId", "action"],
@@ -294,9 +303,9 @@ class TeamBoardMcpServer:
             return self.policy.register_member(
                 run_id=_require_str(args, "runId"),
                 actor_member_id=_require_str(args, "actorMemberId"),
-                role=_require_str(args, "role"),
+                role=_optional_str(args, "role"),
                 thread_id=_optional_str(args, "threadId"),
-                model=_require_str(args, "model"),
+                model=_optional_str(args, "model"),
                 wave_number=_optional_int(args, "waveNumber"),
                 member_id=_optional_str(args, "memberId"),
                 branch=_optional_str(args, "branch"),
@@ -310,11 +319,13 @@ class TeamBoardMcpServer:
                 _require_str(args, "runId"),
                 include_retired=_optional_bool(args, "includeRetired", False),
                 include_recent_messages=recent if recent is not None else 10,
+                include_message_details=_optional_bool(args, "includeMessageDetails", False),
             )
 
         if name == "team_update_member":
             return self.policy.update_member(
                 run_id=_require_str(args, "runId"),
+                actor_member_id=_optional_str(args, "actorMemberId"),
                 member_id=_require_str(args, "memberId"),
                 status=_require_str(args, "status"),
                 branch=_optional_str(args, "branch"),
@@ -347,6 +358,7 @@ class TeamBoardMcpServer:
             return self.policy.manage_backlog(
                 run_id=_require_str(args, "runId"),
                 action=_require_str(args, "action"),
+                actor_member_id=_optional_str(args, "actorMemberId"),
                 wave_number=_optional_int(args, "waveNumber"),
                 reported_by=_optional_str(args, "reportedBy"),
                 severity=_optional_str(args, "severity"),
@@ -368,6 +380,7 @@ class TeamBoardMcpServer:
                 base_commit=_optional_str(args, "baseCommit"),
                 merged_commit=_optional_str(args, "mergedCommit"),
                 end_commit=_optional_str(args, "endCommit"),
+                final_commit=_optional_str(args, "finalCommit"),
                 summary=_optional_str(args, "summary"),
             )
 
