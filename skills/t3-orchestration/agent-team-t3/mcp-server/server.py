@@ -107,7 +107,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": (
             "Register a delegated agent onto the team roster (omit threadId to pre-register before delegate_task, "
             "then call again with memberId and threadId to bind it—role and model are optional when binding an existing memberId). "
-            "Contract: product-owner may register ONLY senior-engineer; only senior-engineer may register wave roles; "
+            "Contract: product-owner may register ONLY senior-engineer (while open) or synthesizer (after complete-run, max 1 non-failed); "
+            "only senior-engineer may register wave roles (including observer, whose waveNumber must be 0 or a completed prior wave < currentWave); "
             "during cleanup/verifying stages, omit waveNumber or pass 0 for post-wave builders/reviewers; "
             "reviewer passes are capped per wave/stage (excluding status='failed')."
         ),
@@ -119,7 +120,16 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "memberId": {"type": "string"},
                 "role": {
                     "type": "string",
-                    "enum": ["senior-engineer", "explorer", "builder", "integrator", "reviewer", "verifier"],
+                    "enum": [
+                        "senior-engineer",
+                        "explorer",
+                        "builder",
+                        "integrator",
+                        "reviewer",
+                        "verifier",
+                        "observer",
+                        "synthesizer",
+                    ],
                 },
                 "waveNumber": {"type": "integer", "minimum": 0},
                 "threadId": {"type": "string"},
@@ -153,8 +163,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "team_update_member",
         "description": (
             "Update your own member status, worktree branch, committed headSha, and concise handoffNote "
-            "(or pass actorMemberId when PO marks SE failed or SE marks a wave member failed). "
-            "Contract: Builders must commit changes and run scoped L0 before marking status='ready'; retired/failed members cannot update."
+            "(or pass actorMemberId when PO marks SE/synthesizer failed or SE marks a wave member failed). "
+            "Contract: Builders must commit changes and run scoped L0 before marking status='ready'; "
+            "after complete-run, only synthesizer updates (self or PO) and late observer 'done'/'failed' updates are permitted; "
+            "retired/failed members cannot update."
         ),
         "inputSchema": {
             "type": "object",
@@ -194,7 +206,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": (
             "Policy gatekeeper and audit logger before calling t3_thread_send. "
             "Contract: Enforces PO firewall (wave roles cannot message PO), forbids t3_thread_send to reviewers, "
-            "routes all reviewer review-blocking findings to senior-engineer, allows builder contract-update steer ONLY while target is working, "
+            "routes all reviewer review-blocking findings to senior-engineer, allows observer -> senior-engineer "
+            "tactical-tip ONLY (max 1 per observer), allows builder contract-update steer ONLY while target is working, "
             "requires non-empty details on final-report, and caps wave/post-wave review-blocking rounds at 2."
         ),
         "inputSchema": {
@@ -271,6 +284,65 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "summary": {"type": "string"},
             },
             "required": ["runId", "actorMemberId", "action"],
+        },
+    },
+    {
+        "name": "team_retro",
+        "description": (
+            "Log, list, query cross-run history, or triage structured retro friction events (and worked-well highlights). "
+            "Contract: Non-retired/non-failed run members (primarily Observers, Synthesizers, SE, and PO) log events during open or completed runs (rejected on aborted); "
+            "action='history' computes SQL Rule-of-Two recurrence (excluding dismissed by default, including global workflow/harness unless includeGlobal=false) "
+            "and project-scoped runMetrics; action='update' requires non-empty resolutionNote for 'addressed'/'dismissed' "
+            "(omitting actorMemberId is reserved for standalone /retro triage and bypasses live-run role checks)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["log", "list", "history", "update"]},
+                "runId": {"type": "string"},
+                "actorMemberId": {"type": "string"},
+                "waveNumber": {"type": "integer", "minimum": 0},
+                "subjectRole": {
+                    "type": "string",
+                    "enum": [
+                        "explorer",
+                        "builder",
+                        "reviewer",
+                        "integrator",
+                        "verifier",
+                        "senior-engineer",
+                        "product-owner",
+                        "orchestrator",
+                    ],
+                },
+                "subjectModel": {"type": "string"},
+                "lens": {"type": "string"},
+                "scope": {"type": "string", "enum": ["repo", "workflow", "harness", "plan"]},
+                "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+                "ruleCoverage": {
+                    "type": "string",
+                    "enum": [
+                        "no-rule",
+                        "rule-existed-did-not-prevent",
+                        "rule-fired-correctly",
+                        "rule-misfired",
+                        "rule-ambiguous",
+                    ],
+                },
+                "summary": {"type": "string"},
+                "evidence": {"type": "array", "items": {"type": "string"}},
+                "suspectedSource": {"type": "string"},
+                "tacticalTip": {"type": "string"},
+                "candidateFix": {"type": "string"},
+                "eventId": {"type": "string"},
+                "status": {"type": "string", "enum": ["open", "watching", "addressed", "dismissed"]},
+                "resolutionNote": {"type": "string"},
+                "projectRoot": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50},
+                "includeRunMetrics": {"type": "boolean", "default": True},
+                "includeGlobal": {"type": "boolean", "default": True},
+            },
+            "required": ["action"],
         },
     },
 ]
@@ -382,6 +454,32 @@ class TeamBoardMcpServer:
                 end_commit=_optional_str(args, "endCommit"),
                 final_commit=_optional_str(args, "finalCommit"),
                 summary=_optional_str(args, "summary"),
+            )
+
+        if name == "team_retro":
+            return self.policy.manage_retro(
+                action=_require_str(args, "action"),
+                run_id=_optional_str(args, "runId"),
+                actor_member_id=_optional_str(args, "actorMemberId"),
+                wave_number=_optional_int(args, "waveNumber"),
+                subject_role=_optional_str(args, "subjectRole"),
+                subject_model=_optional_str(args, "subjectModel"),
+                lens=_optional_str(args, "lens"),
+                scope=_optional_str(args, "scope"),
+                severity=_optional_str(args, "severity"),
+                rule_coverage=_optional_str(args, "ruleCoverage"),
+                summary=_optional_str(args, "summary"),
+                evidence=_optional_list_str(args, "evidence"),
+                suspected_source=_optional_str(args, "suspectedSource"),
+                tactical_tip=_optional_str(args, "tacticalTip"),
+                candidate_fix=_optional_str(args, "candidateFix"),
+                event_id=_optional_str(args, "eventId"),
+                status=_optional_str(args, "status"),
+                resolution_note=_optional_str(args, "resolutionNote"),
+                project_root=_optional_str(args, "projectRoot"),
+                limit=_optional_int(args, "limit"),
+                include_run_metrics=_optional_bool(args, "includeRunMetrics", True),
+                include_global=_optional_bool(args, "includeGlobal", True),
             )
 
         raise KeyError(name)

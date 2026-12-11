@@ -21,6 +21,7 @@ EXPECTED_TOOLS = {
     "team_prepare_message",
     "team_backlog",
     "team_wave_transition",
+    "team_retro",
 }
 
 
@@ -636,6 +637,125 @@ class TestMcpStdioServer(unittest.TestCase):
                 },
             )
             self.assertTrue(ok_rep["allowed"])
+        finally:
+            client.close()
+
+    def test_team_retro_end_to_end_stdio(self) -> None:
+        client = StdioMcpClient(self.db_path)
+        try:
+            client.request(
+                "initialize",
+                {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "retro-e2e"}},
+            )
+            _, init_data = client.call_tool(
+                "team_init_run",
+                {
+                    "projectRoot": "/repo/retro-e2e",
+                    "featureBranch": "feat/retro",
+                    "goal": "Retro stdio e2e",
+                    "constraints": [],
+                    "nonGoals": [],
+                    "verificationPlan": "L0",
+                    "poThreadId": "t-po",
+                },
+            )
+            run_id = init_data["runId"]
+            client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "po-1",
+                    "role": "senior-engineer",
+                    "threadId": "t-se",
+                    "model": "codex/gpt-6.1-terra",
+                    "memberId": "se-1",
+                },
+            )
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "open-wave", "waveNumber": 1, "baseCommit": "1111111"},
+            )
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "start-review", "waveNumber": 1, "mergedCommit": "2222222"},
+            )
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "reset-wave", "waveNumber": 1, "endCommit": "2222222"},
+            )
+
+            # Register async wave 1 observer after reset-wave
+            _, obs = client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "se-1",
+                    "role": "observer",
+                    "waveNumber": 1,
+                    "threadId": "t-obs1",
+                    "model": "codex/gpt-6-luna",
+                    "memberId": "observer-w1-1",
+                },
+            )
+            self.assertEqual(obs["role"], "observer")
+
+            _, logged = client.call_tool(
+                "team_retro",
+                {
+                    "action": "log",
+                    "runId": run_id,
+                    "actorMemberId": "observer-w1-1",
+                    "waveNumber": 1,
+                    "subjectRole": "builder",
+                    "subjectModel": "codex/gpt-6-luna",
+                    "lens": "brief-gap",
+                    "scope": "workflow",
+                    "severity": "medium",
+                    "ruleCoverage": "no-rule",
+                    "summary": "Builder needed explicit test flag",
+                    "evidence": ["b1"],
+                    "suspectedSource": "roles.md#builder",
+                },
+            )
+            event_id = logged["event"]["eventId"]
+
+            client.call_tool(
+                "team_wave_transition",
+                {"runId": run_id, "actorMemberId": "se-1", "action": "complete-run", "summary": "Done"},
+            )
+
+            # PO registers synthesizer after complete-run
+            _, syn = client.call_tool(
+                "team_register_member",
+                {
+                    "runId": run_id,
+                    "actorMemberId": "po-1",
+                    "role": "synthesizer",
+                    "threadId": "t-syn1",
+                    "model": "codex/gpt-6.1-terra",
+                    "memberId": "synthesizer-1",
+                },
+            )
+            self.assertEqual(syn["role"], "synthesizer")
+
+            _, hist = client.call_tool(
+                "team_retro",
+                {"action": "history", "runId": run_id, "includeRunMetrics": True},
+            )
+            self.assertEqual(len(hist["currentRunEvents"]), 1)
+            self.assertEqual(hist["runMetrics"]["totalRuns"], 1)
+
+            _, upd = client.call_tool(
+                "team_retro",
+                {
+                    "action": "update",
+                    "runId": run_id,
+                    "actorMemberId": "synthesizer-1",
+                    "eventId": event_id,
+                    "status": "watching",
+                },
+            )
+            self.assertEqual(upd["event"]["status"], "watching")
         finally:
             client.close()
 

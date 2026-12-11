@@ -1745,6 +1745,549 @@ class TestTeamPolicy(unittest.TestCase):
         )
         self.assertEqual(done["waveStage"], "completed")
 
+    def test_observer_survives_next_wave_reset_and_caps_tactical_tip(self) -> None:
+        se = self._register_se_and_open_wave1()
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se,
+            role="builder",
+            wave_number=1,
+            thread_id="thread-b1",
+            model="codex/gpt-6-luna",
+            member_id="b1",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="start-review",
+            wave_number=1,
+            merged_commit="aaa1111",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="reset-wave",
+            wave_number=1,
+            end_commit="aaa1111",
+        )
+
+        # Observer cannot target the active/upcoming wave (currentWave=2)
+        with self.assertRaises(TeamBoardError) as ctx_bad_wave:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=se,
+                role="observer",
+                wave_number=2,
+                thread_id="thread-obs-bad",
+                model="codex/gpt-6-luna",
+            )
+        self.assertEqual(ctx_bad_wave.exception.code, "invalid_transition")
+
+        # Register observer for just-reset Wave 1 during planning stage
+        obs = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se,
+            role="observer",
+            wave_number=1,
+            thread_id="thread-obs1",
+            model="codex/gpt-6-luna",
+            member_id="observer-w1-1",
+        )
+        self.assertEqual(obs["role"], "observer")
+        self.assertEqual(obs["waveNumber"], 1)
+
+        # Observer cannot send non-tactical-tip kinds (e.g., blocker or handoff) to SE
+        blocked_kind = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="observer-w1-1",
+            to_role="senior-engineer",
+            kind="blocker",
+            summary="Observer must stay non-blocking",
+        )
+        self.assertFalse(blocked_kind["allowed"])
+
+        # Open and reset Wave 2 — observer-w1-1 must NOT be retired
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="open-wave",
+            wave_number=2,
+            base_commit="aaa1111",
+        )
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se,
+            role="builder",
+            wave_number=2,
+            thread_id="thread-b2",
+            model="codex/gpt-6-luna",
+            member_id="b2",
+        )
+
+        # Non-observer builder cannot send tactical-tip
+        bad_builder_tip = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="b2",
+            to_role="senior-engineer",
+            kind="tactical-tip",
+            summary="Should fail",
+        )
+        self.assertFalse(bad_builder_tip["allowed"])
+
+        # PO firewall still blocks observer -> product-owner
+        blocked_po = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="observer-w1-1",
+            to_role="product-owner",
+            kind="tactical-tip",
+            summary="Bypass PO firewall",
+        )
+        self.assertFalse(blocked_po["allowed"])
+        self.assertIn("PO firewall", blocked_po["reason"])
+
+        # Observer may send at most 1 tactical-tip to senior-engineer
+        tip1 = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="observer-w1-1",
+            to_role="senior-engineer",
+            kind="tactical-tip",
+            summary="Set NODE_ENV=test before running vitest",
+        )
+        self.assertTrue(tip1["allowed"])
+        self.assertEqual(tip1["recommendedMode"], "queue")
+
+        tip2 = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="observer-w1-1",
+            to_role="senior-engineer",
+            kind="tactical-tip",
+            summary="Second tip should be rejected",
+        )
+        self.assertFalse(tip2["allowed"])
+        self.assertIn("cap", tip2["reason"].lower())
+
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="start-review",
+            wave_number=2,
+            merged_commit="bbb2222",
+        )
+        reset2 = self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="reset-wave",
+            wave_number=2,
+            end_commit="bbb2222",
+        )
+        self.assertNotIn("observer-w1-1", reset2["retiredMemberIds"])
+        self.assertEqual(self.store.get_member(self.run_id, "observer-w1-1")["status"], "active")
+
+    def test_observer_can_log_and_finish_after_complete_run(self) -> None:
+        se = self._register_se_and_open_wave1()
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="start-review",
+            wave_number=1,
+            merged_commit="aaa1111",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="reset-wave",
+            wave_number=1,
+            end_commit="aaa1111",
+        )
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se,
+            role="observer",
+            wave_number=1,
+            thread_id="thread-obs1",
+            model="codex/gpt-6-luna",
+            member_id="observer-w1-1",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="complete-run",
+            summary="Completed before observer finished",
+        )
+
+        # Even though close_run_members marked observer-w1-1 'done', late logging & done update must succeed
+        logged = self.policy.manage_retro(
+            action="log",
+            run_id=self.run_id,
+            actor_member_id="observer-w1-1",
+            wave_number=1,
+            subject_role="builder",
+            subject_model="codex/gpt-6-luna",
+            lens="command-thrash",
+            scope="repo",
+            severity="medium",
+            rule_coverage="no-rule",
+            summary="Late observer finding logged cleanly",
+            evidence=["b1"],
+        )
+        self.assertEqual(logged["action"], "log")
+        self.assertEqual(logged["event"]["lens"], "command-thrash")
+
+        done_obs = self.policy.update_member(
+            run_id=self.run_id,
+            member_id="observer-w1-1",
+            status="done",
+            handoff_note="Logged 1 friction event",
+        )
+        self.assertEqual(done_obs["handoffNote"], "Logged 1 friction event")
+
+        # Post-complete terminal guards still hold:
+        # 1) Late observer cannot set a non-terminal status like 'active'
+        with self.assertRaises(TeamBoardError) as ctx_obs_active:
+            self.policy.update_member(
+                run_id=self.run_id,
+                member_id="observer-w1-1",
+                status="active",
+            )
+        self.assertEqual(ctx_obs_active.exception.code, "run_closed")
+
+        # 2) SE cannot update itself after complete-run
+        with self.assertRaises(TeamBoardError) as ctx_se_upd:
+            self.policy.update_member(
+                run_id=self.run_id,
+                member_id=se,
+                status="done",
+            )
+        self.assertEqual(ctx_se_upd.exception.code, "run_closed")
+
+        # Aborted runs must reject retro logging
+        aborted = self.store.init_run(
+            project_root="/repo/app",
+            feature_branch="feat/abort",
+            goal="Abort test",
+            constraints=[],
+            non_goals=[],
+            verification_plan="L0",
+            po_thread_id="t-po-abort",
+        )
+        self.policy.wave_transition(
+            run_id=aborted["runId"],
+            actor_member_id="po-1",
+            action="abort-run",
+            summary="Aborted",
+        )
+        with self.assertRaises(TeamBoardError) as ctx_aborted:
+            self.policy.manage_retro(
+                action="log",
+                run_id=aborted["runId"],
+                actor_member_id="po-1",
+                subject_role="orchestrator",
+                lens="cost-hotspot",
+                scope="workflow",
+                severity="low",
+                rule_coverage="no-rule",
+                summary="Should reject on aborted run",
+            )
+        self.assertEqual(ctx_aborted.exception.code, "run_closed")
+
+    def test_synthesizer_lifecycle_and_guards(self) -> None:
+        se = self._register_se_and_open_wave1()
+
+        # Cannot register synthesizer before complete-run
+        with self.assertRaises(TeamBoardError) as ctx_early:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=self.po_id,
+                role="synthesizer",
+                model="codex/gpt-6.1-terra",
+                member_id="synthesizer-1",
+            )
+        self.assertEqual(ctx_early.exception.code, "invalid_transition")
+
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="start-review",
+            wave_number=1,
+            merged_commit="aaa1111",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="reset-wave",
+            wave_number=1,
+            end_commit="aaa1111",
+        )
+        self.policy.wave_transition(
+            run_id=self.run_id,
+            actor_member_id=se,
+            action="complete-run",
+            summary="Done",
+        )
+
+        # Non-PO cannot register synthesizer
+        with self.assertRaises(TeamBoardError) as ctx_non_po:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=se,
+                role="synthesizer",
+                model="codex/gpt-6.1-terra",
+                member_id="synthesizer-1",
+            )
+        self.assertEqual(ctx_non_po.exception.code, "forbidden")
+
+        # PO pre-registers and binds synthesizer-1 during completed stage
+        pre = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            role="synthesizer",
+            model="codex/gpt-6.1-terra",
+            member_id="synthesizer-1",
+        )
+        self.assertEqual(pre["role"], "synthesizer")
+        # SE cannot bind or update synthesizer
+        with self.assertRaises(TeamBoardError) as ctx_se_bind:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=se,
+                member_id="synthesizer-1",
+                thread_id="thread-syn-se",
+            )
+        self.assertEqual(ctx_se_bind.exception.code, "forbidden")
+
+        bound = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            member_id="synthesizer-1",
+            thread_id="thread-syn-1",
+        )
+        self.assertEqual(bound["threadId"], "thread-syn-1")
+
+        with self.assertRaises(TeamBoardError) as ctx_se_upd_syn:
+            self.policy.update_member(
+                run_id=self.run_id,
+                actor_member_id=se,
+                member_id="synthesizer-1",
+                status="failed",
+            )
+        self.assertEqual(ctx_se_upd_syn.exception.code, "forbidden")
+
+        # Duplicate active synthesizer is rejected
+        with self.assertRaises(TeamBoardError) as ctx_dup:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=self.po_id,
+                role="synthesizer",
+                model="codex/gpt-6.1-terra",
+                member_id="synthesizer-2",
+            )
+        self.assertEqual(ctx_dup.exception.code, "conflict")
+
+        # Synthesizer cannot message SE or wave roles
+        blocked_msg = self.policy.prepare_message(
+            run_id=self.run_id,
+            from_member_id="synthesizer-1",
+            to_role="senior-engineer",
+            kind="handoff",
+            summary="Should be rejected",
+        )
+        self.assertFalse(blocked_msg["allowed"])
+
+        # Synthesizer can log/list/history/update retro and mark itself done
+        logged = self.policy.manage_retro(
+            action="log",
+            run_id=self.run_id,
+            actor_member_id="synthesizer-1",
+            subject_role="reviewer",
+            lens="worked-well",
+            scope="workflow",
+            severity="low",
+            rule_coverage="rule-fired-correctly",
+            summary="Fresh reviewer caught edge case on Pass 1",
+        )
+        listed = self.policy.manage_retro(action="list", run_id=self.run_id)
+        self.assertEqual(len(listed["events"]), 1)
+
+        hist = self.policy.manage_retro(action="history", run_id=self.run_id)
+        self.assertEqual(len(hist["currentRunEvents"]), 1)
+
+        upd = self.policy.manage_retro(
+            action="update",
+            actor_member_id="synthesizer-1",
+            run_id=self.run_id,
+            event_id=logged["event"]["eventId"],
+            status="watching",
+        )
+        self.assertEqual(upd["event"]["status"], "watching")
+
+        # If synthesizer-1 fails, PO can mark failed and register replacement synthesizer-2
+        self.policy.update_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            member_id="synthesizer-1",
+            status="failed",
+            handoff_note="Quota error",
+        )
+        syn2 = self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=self.po_id,
+            role="synthesizer",
+            model="claudeAgent/claude-sonnet-5-5",
+            thread_id="thread-syn-2",
+            member_id="synthesizer-2",
+        )
+        self.assertEqual(syn2["memberId"], "synthesizer-2")
+        done_syn2 = self.policy.update_member(
+            run_id=self.run_id,
+            member_id="synthesizer-2",
+            status="done",
+            handoff_note="Process Improvement Brief complete",
+        )
+        self.assertEqual(done_syn2["status"], "done")
+
+        # Duplicate synthesizer is STILL rejected once existing synthesizer is 'done'
+        with self.assertRaises(TeamBoardError) as ctx_dup_done:
+            self.policy.register_member(
+                run_id=self.run_id,
+                actor_member_id=self.po_id,
+                role="synthesizer",
+                model="codex/gpt-6.1-terra",
+                member_id="synthesizer-3",
+            )
+        self.assertEqual(ctx_dup_done.exception.code, "conflict")
+
+        # Aborted run rejects synthesizer registration
+        aborted = self.store.init_run(
+            project_root="/repo/app",
+            feature_branch="feat/aborted-syn",
+            goal="Aborted",
+            constraints=[],
+            non_goals=[],
+            verification_plan="L0",
+            po_thread_id="t-po-ab",
+        )
+        self.policy.wave_transition(
+            run_id=aborted["runId"],
+            actor_member_id="po-1",
+            action="abort-run",
+            summary="Aborted",
+        )
+        with self.assertRaises(TeamBoardError) as ctx_ab:
+            self.policy.register_member(
+                run_id=aborted["runId"],
+                actor_member_id="po-1",
+                role="synthesizer",
+                model="codex/gpt-6.1-terra",
+            )
+        self.assertEqual(ctx_ab.exception.code, "run_closed")
+
+    def test_manage_retro_validation_and_standalone_history(self) -> None:
+        se = self._register_se_and_open_wave1()
+        self.policy.register_member(
+            run_id=self.run_id,
+            actor_member_id=se,
+            role="builder",
+            wave_number=1,
+            thread_id="t-b1",
+            model="codex/gpt-6-luna",
+            member_id="b1",
+        )
+
+        # Invalid scope, subjectRole, severity, ruleCoverage rejected
+        for bad_kwargs in (
+            {"scope": "invalid-scope"},
+            {"subject_role": "invalid-role"},
+            {"severity": "critical"},
+            {"rule_coverage": "unknown-coverage"},
+        ):
+            params = {
+                "action": "log",
+                "run_id": self.run_id,
+                "actor_member_id": se,
+                "subject_role": "builder",
+                "lens": "command-thrash",
+                "scope": "workflow",
+                "severity": "medium",
+                "rule_coverage": "no-rule",
+                "summary": "Validation test",
+            }
+            params.update(bad_kwargs)
+            with self.assertRaises(TeamBoardError) as ctx_bad:
+                self.policy.manage_retro(**params)
+            self.assertEqual(ctx_bad.exception.code, "invalid_argument")
+
+        # 'explorer' is accepted as subjectRole and lens is normalized to lowercase
+        ev = self.policy.manage_retro(
+            action="log",
+            run_id=self.run_id,
+            actor_member_id=se,
+            subject_role="explorer",
+            lens="Brief-Gap",
+            scope="workflow",
+            severity="medium",
+            rule_coverage="no-rule",
+            summary="Missing test command in brief",
+        )["event"]
+        self.assertEqual(ev["subjectRole"], "explorer")
+        self.assertEqual(ev["lens"], "brief-gap")
+
+        # Invalid status on update rejected
+        with self.assertRaises(TeamBoardError) as ctx_status:
+            self.policy.manage_retro(action="update", event_id=ev["eventId"], status="bogus")
+        self.assertEqual(ctx_status.exception.code, "invalid_argument")
+
+        # Unauthorized role (builder) cannot update retro events
+        with self.assertRaises(TeamBoardError) as ctx_unauth:
+            self.policy.manage_retro(
+                action="update",
+                run_id=self.run_id,
+                actor_member_id="b1",
+                event_id=ev["eventId"],
+                status="watching",
+            )
+        self.assertEqual(ctx_unauth.exception.code, "forbidden")
+
+        # Cross-run update mismatch (passing run B's runId for run A's event) rejected
+        run_b = self.store.init_run(
+            project_root="/repo/other",
+            feature_branch="feat/b",
+            goal="Run B",
+            constraints=[],
+            non_goals=[],
+            verification_plan="L0",
+            po_thread_id="t-po-b",
+        )
+        with self.assertRaises(TeamBoardError) as ctx_xrun:
+            self.policy.manage_retro(
+                action="update",
+                run_id=run_b["runId"],
+                actor_member_id="po-1",
+                event_id=ev["eventId"],
+                status="watching",
+            )
+        self.assertEqual(ctx_xrun.exception.code, "forbidden")
+
+        # addressed/dismissed require non-empty resolutionNote
+        with self.assertRaises(TeamBoardError) as ctx_note:
+            self.policy.manage_retro(
+                action="update",
+                event_id=ev["eventId"],
+                status="addressed",
+            )
+        self.assertEqual(ctx_note.exception.code, "invalid_argument")
+
+        # Standalone /retro history & update work without actorMemberId or runId
+        hist = self.policy.manage_retro(action="history", project_root="/repo/app")
+        self.assertEqual(len(hist["recentEvents"]), 1)
+
+        updated = self.policy.manage_retro(
+            action="update",
+            event_id=ev["eventId"],
+            status="addressed",
+            resolution_note="Added L0 command to roles.md",
+        )
+        self.assertEqual(updated["event"]["status"], "addressed")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,13 +4,23 @@ from typing import Any
 
 from store import TeamBoardError, TeamStore
 
-WAVE_ROLES = frozenset({"explorer", "builder", "integrator", "reviewer", "verifier"})
+WAVE_ROLES = frozenset({"explorer", "builder", "integrator", "reviewer", "verifier", "observer"})
 WAVE_REQUIRED_ROLES = frozenset({"builder", "integrator", "reviewer"})
-VALID_REGISTER_ROLES = frozenset({"senior-engineer"}) | WAVE_ROLES
+VALID_REGISTER_ROLES = frozenset({"senior-engineer", "synthesizer"}) | WAVE_ROLES
 VALID_UPDATE_STATUSES = frozenset({"active", "working", "ready", "blocked", "done", "failed"})
 VALID_ISSUE_SEVERITIES = frozenset({"minor", "edge-case", "polish", "tech-debt"})
 VALID_ISSUE_STATUSES = frozenset({"open", "fixed", "accepted-risk", "wontfix"})
 BACKLOG_TRIAGE_ROLES = frozenset({"senior-engineer", "integrator", "product-owner"})
+VALID_RETRO_SUBJECT_ROLES = frozenset(
+    {"explorer", "builder", "reviewer", "integrator", "verifier", "senior-engineer", "product-owner", "orchestrator"}
+)
+VALID_RETRO_SCOPES = frozenset({"repo", "workflow", "harness", "plan"})
+VALID_RETRO_SEVERITIES = frozenset({"low", "medium", "high"})
+VALID_RULE_COVERAGES = frozenset(
+    {"no-rule", "rule-existed-did-not-prevent", "rule-fired-correctly", "rule-misfired", "rule-ambiguous"}
+)
+VALID_RETRO_STATUSES = frozenset({"open", "watching", "addressed", "dismissed"})
+RETRO_TRIAGE_ROLES = frozenset({"product-owner", "senior-engineer", "synthesizer"})
 POST_WAVE_STAGES = frozenset({"cleanup", "verifying"})
 OPEN_STAGES = frozenset({"planning", "building", "integrating", "reviewing", "cleanup", "verifying"})
 ROLE_ALLOWED_STAGES: dict[str, frozenset[str]] = {
@@ -20,6 +30,8 @@ ROLE_ALLOWED_STAGES: dict[str, frozenset[str]] = {
     "integrator": frozenset({"integrating", "reviewing"}),
     "reviewer": frozenset({"reviewing", "cleanup", "verifying"}),
     "verifier": frozenset({"verifying"}),
+    "observer": OPEN_STAGES,
+    "synthesizer": frozenset({"completed"}),
 }
 VALID_WAVE_ACTIONS = frozenset(
     {
@@ -37,7 +49,7 @@ VALID_WAVE_ACTIONS = frozenset(
 PO_TO_SE_KINDS = frozenset({"handoff", "product-answer", "redirect"})
 SE_TO_PO_KINDS = frozenset({"product-question", "wave-update", "final-report", "blocker"})
 SE_TO_WORKER_KINDS = frozenset({"handoff", "tech-answer", "directive", "arbitration"})
-WORKER_TO_SE_KINDS = frozenset({"tech-question", "handoff", "fix-ready", "dispute", "blocker"})
+WORKER_TO_SE_KINDS = frozenset({"tech-question", "handoff", "fix-ready", "dispute", "blocker", "tactical-tip"})
 TERMINAL_STAGES = frozenset({"completed", "aborted"})
 
 
@@ -87,7 +99,15 @@ class TeamPolicy:
 
         with self.store.transaction() as conn:
             run = self.store.get_run(run_id, conn=conn)
-            _ensure_run_open(run)
+            if run["waveStage"] == "aborted":
+                _ensure_run_open(run)
+            existing = self.store.find_member(run_id, member_id, conn=conn) if member_id else None
+            is_synthesizer_op = (
+                (existing is not None and existing["role"] == "synthesizer")
+                or (existing is None and clean_role == "synthesizer")
+            )
+            if run["waveStage"] == "completed" and not is_synthesizer_op:
+                _ensure_run_open(run)
             actor = self.store.get_member(run_id, actor_member_id, conn=conn)
             if actor["status"] in {"retired", "failed"}:
                 raise TeamBoardError(
@@ -103,60 +123,59 @@ class TeamPolicy:
                 )
 
             # Bind threadId onto an already pre-registered member without double-counting caps
-            if member_id:
-                existing = self.store.find_member(run_id, member_id, conn=conn)
-                if existing is not None:
-                    existing_role = existing["role"]
-                    if actor_role == "product-owner" and existing_role != "senior-engineer":
-                        raise TeamBoardError(
-                            "forbidden",
-                            f"product-owner may only bind 'senior-engineer' (member '{member_id}' has role '{existing_role}').",
-                        )
-                    if actor_role == "senior-engineer" and existing_role not in WAVE_ROLES:
-                        raise TeamBoardError(
-                            "forbidden",
-                            f"senior-engineer may only bind wave/support roles (member '{member_id}' has role '{existing_role}').",
-                        )
-                    if existing["status"] == "retired":
-                        raise TeamBoardError(
-                            "retired",
-                            f"Member '{member_id}' is retired and cannot be updated.",
-                        )
-                    if existing["status"] == "failed":
-                        raise TeamBoardError(
-                            "conflict",
-                            f"Member '{member_id}' has status 'failed' and cannot be bound; register a new memberId.",
-                        )
-                    if clean_role is not None and existing_role != clean_role:
-                        raise TeamBoardError(
-                            "conflict",
-                            f"Member '{member_id}' already exists with role '{existing_role}' (attempted '{clean_role}').",
-                        )
-                    if wave_number is not None and existing["waveNumber"] != int(wave_number):
-                        raise TeamBoardError(
-                            "conflict",
-                            f"Member '{member_id}' belongs to wave {existing['waveNumber']} (attempted wave {wave_number}).",
-                        )
-                    if (existing["threadId"] or "").strip():
-                        raise TeamBoardError(
-                            "conflict",
-                            f"Member '{member_id}' already exists in run '{run_id}'.",
-                        )
-                    if not clean_thread_id:
-                        raise TeamBoardError(
-                            "conflict",
-                            f"Member '{member_id}' is already pre-registered in run '{run_id}'; provide a non-empty threadId to bind it.",
-                        )
-                    return self.store.bind_member_thread(
-                        run_id=run_id,
-                        member_id=member_id,
-                        thread_id=clean_thread_id,
-                        model=clean_model,
-                        branch=branch,
-                        owned_paths=owned_paths,
-                        task_summary=task_summary,
-                        conn=conn,
+            if member_id and existing is not None:
+                existing_role = existing["role"]
+                if actor_role == "product-owner" and existing_role not in {"senior-engineer", "synthesizer"}:
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"product-owner may only bind 'senior-engineer' or 'synthesizer' "
+                        f"(member '{member_id}' has role '{existing_role}').",
                     )
+                if actor_role == "senior-engineer" and existing_role not in WAVE_ROLES:
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"senior-engineer may only bind wave/support roles (member '{member_id}' has role '{existing_role}').",
+                    )
+                if existing["status"] == "retired":
+                    raise TeamBoardError(
+                        "retired",
+                        f"Member '{member_id}' is retired and cannot be updated.",
+                    )
+                if existing["status"] == "failed":
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Member '{member_id}' has status 'failed' and cannot be bound; register a new memberId.",
+                    )
+                if clean_role is not None and existing_role != clean_role:
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Member '{member_id}' already exists with role '{existing_role}' (attempted '{clean_role}').",
+                    )
+                if wave_number is not None and existing["waveNumber"] != int(wave_number):
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Member '{member_id}' belongs to wave {existing['waveNumber']} (attempted wave {wave_number}).",
+                    )
+                if (existing["threadId"] or "").strip():
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Member '{member_id}' already exists in run '{run_id}'.",
+                    )
+                if not clean_thread_id:
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Member '{member_id}' is already pre-registered in run '{run_id}'; provide a non-empty threadId to bind it.",
+                    )
+                return self.store.bind_member_thread(
+                    run_id=run_id,
+                    member_id=member_id,
+                    thread_id=clean_thread_id,
+                    model=clean_model,
+                    branch=branch,
+                    owned_paths=owned_paths,
+                    task_summary=task_summary,
+                    conn=conn,
+                )
 
             if not clean_role or clean_role not in VALID_REGISTER_ROLES:
                 raise TeamBoardError(
@@ -170,10 +189,10 @@ class TeamPolicy:
                 )
 
             if actor_role == "product-owner":
-                if clean_role != "senior-engineer":
+                if clean_role not in {"senior-engineer", "synthesizer"}:
                     raise TeamBoardError(
                         "forbidden",
-                        f"product-owner may only register 'senior-engineer' (attempted '{clean_role}'). "
+                        f"product-owner may only register 'senior-engineer' or 'synthesizer' (attempted '{clean_role}'). "
                         "Wave roles must be registered by senior-engineer.",
                     )
             else:
@@ -213,16 +232,41 @@ class TeamPolicy:
                         f"Role '{clean_role}' waveNumber={wave_number} does not match active currentWave={run['currentWave']}.",
                     )
                 effective_wave_number = int(wave_number)
+            elif clean_role == "observer":
+                if wave_number is not None:
+                    obs_wave = int(wave_number)
+                    if obs_wave < 0:
+                        raise TeamBoardError(
+                            "invalid_argument",
+                            f"Observer waveNumber must be >= 0 (got {obs_wave}).",
+                        )
+                    if obs_wave > 0 and obs_wave >= int(run["currentWave"]):
+                        raise TeamBoardError(
+                            "invalid_transition",
+                            f"Observer waveNumber={obs_wave} must target a completed prior wave (< currentWave={run['currentWave']}) "
+                            "or 0 so it is not retired by the next reset-wave.",
+                        )
+                    effective_wave_number = obs_wave
+                else:
+                    effective_wave_number = None
             else:
                 effective_wave_number = int(wave_number) if wave_number is not None else None
 
-            if actor_role == "product-owner":
+            if actor_role == "product-owner" and clean_role == "senior-engineer":
                 existing_se = self.store.find_active_member_by_role(run_id, "senior-engineer", conn=conn)
                 if existing_se is not None:
                     raise TeamBoardError(
                         "conflict",
                         f"Run '{run_id}' already has an active senior-engineer ('{existing_se['memberId']}'). "
                         "Only one persistent senior-engineer is allowed.",
+                    )
+            if actor_role == "product-owner" and clean_role == "synthesizer":
+                existing_syn = self.store.find_active_member_by_role(run_id, "synthesizer", conn=conn)
+                if existing_syn is not None:
+                    raise TeamBoardError(
+                        "conflict",
+                        f"Run '{run_id}' already has a non-failed synthesizer ('{existing_syn['memberId']}'). "
+                        "Mark it 'failed' first if registering a replacement.",
                     )
 
             if clean_role == "reviewer":
@@ -284,8 +328,15 @@ class TeamPolicy:
             )
         with self.store.transaction() as conn:
             run = self.store.get_run(run_id, conn=conn)
-            _ensure_run_open(run)
             member = self.store.get_member(run_id, member_id, conn=conn)
+            if run["waveStage"] == "aborted":
+                _ensure_run_open(run)
+            if run["waveStage"] == "completed":
+                allow_post_complete_update = member["role"] == "synthesizer" or (
+                    member["role"] == "observer" and status in {"done", "failed"}
+                )
+                if not allow_post_complete_update:
+                    _ensure_run_open(run)
             if actor_member_id is not None and actor_member_id != member_id:
                 actor = self.store.get_member(run_id, actor_member_id, conn=conn)
                 if actor["status"] == "retired":
@@ -299,7 +350,7 @@ class TeamPolicy:
                         f"Actor '{actor_member_id}' has status 'failed' and cannot update members.",
                     )
                 can_update = (
-                    (actor["role"] == "product-owner" and member["role"] == "senior-engineer")
+                    (actor["role"] == "product-owner" and member["role"] in {"senior-engineer", "synthesizer"})
                     or (actor["role"] == "senior-engineer" and member["role"] in WAVE_ROLES)
                 )
                 if not can_update:
@@ -559,6 +610,33 @@ class TeamPolicy:
                             review_rounds_used=round_count,
                             conn=conn,
                         )
+                elif sender_role == "observer":
+                    if kind != "tactical-tip":
+                        return reject(
+                            f"Role 'observer' may only send kind='tactical-tip' to senior-engineer (got '{kind}'); "
+                            "record other findings via team_retro instead.",
+                            target_id=target_id,
+                        )
+                    used_tips = self.store.count_allowed_messages(
+                        run_id=run_id,
+                        kind="tactical-tip",
+                        from_member_id=from_member_id,
+                        conn=conn,
+                    )
+                    if used_tips >= 1:
+                        return reject(
+                            f"Observer '{from_member_id}' reached tactical-tip cap (1 per observer). "
+                            "Record additional findings via team_retro instead.",
+                            target_id=target_id,
+                        )
+                    recommended_mode = "queue"
+                    round_count = used_tips + 1
+                    remaining_rounds = 0
+                elif kind == "tactical-tip":
+                    return reject(
+                        f"Only role 'observer' may send kind='tactical-tip' to senior-engineer (got '{sender_role}').",
+                        target_id=target_id,
+                    )
                 elif kind not in WORKER_TO_SE_KINDS:
                     return reject(
                         f"{sender_role} -> senior-engineer only allows kinds {sorted(WORKER_TO_SE_KINDS)} (got '{kind}').",
@@ -762,6 +840,201 @@ class TeamPolicy:
         raise TeamBoardError(
             "invalid_argument",
             f"Unknown backlog action '{action}'. Valid actions: 'log', 'list', 'update'.",
+        )
+
+    def manage_retro(
+        self,
+        *,
+        action: str,
+        run_id: str | None = None,
+        actor_member_id: str | None = None,
+        wave_number: int | None = None,
+        subject_role: str | None = None,
+        subject_model: str | None = None,
+        lens: str | None = None,
+        scope: str | None = None,
+        severity: str | None = None,
+        rule_coverage: str | None = None,
+        summary: str | None = None,
+        evidence: list[str] | None = None,
+        suspected_source: str | None = None,
+        tactical_tip: str | None = None,
+        candidate_fix: str | None = None,
+        event_id: str | None = None,
+        status: str | None = None,
+        resolution_note: str | None = None,
+        project_root: str | None = None,
+        limit: int | None = None,
+        include_run_metrics: bool = True,
+        include_global: bool = True,
+    ) -> dict[str, Any]:
+        if action == "log":
+            if not run_id or not actor_member_id or not lens or not lens.strip() or not summary or not summary.strip():
+                raise TeamBoardError(
+                    "invalid_argument",
+                    "action='log' requires runId, actorMemberId, lens, and summary.",
+                )
+            if subject_role not in VALID_RETRO_SUBJECT_ROLES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid subjectRole '{subject_role}'. Valid subject roles: {sorted(VALID_RETRO_SUBJECT_ROLES)}.",
+                )
+            if scope not in VALID_RETRO_SCOPES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid scope '{scope}'. Valid scopes: {sorted(VALID_RETRO_SCOPES)}.",
+                )
+            if severity not in VALID_RETRO_SEVERITIES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid severity '{severity}'. Valid severities: {sorted(VALID_RETRO_SEVERITIES)}.",
+                )
+            if rule_coverage not in VALID_RULE_COVERAGES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid ruleCoverage '{rule_coverage}'. Valid values: {sorted(VALID_RULE_COVERAGES)}.",
+                )
+            with self.store.transaction() as conn:
+                run = self.store.get_run(run_id, conn=conn)
+                if run["waveStage"] == "aborted":
+                    _ensure_run_open(run)
+                actor = self.store.get_member(run_id, actor_member_id, conn=conn)
+                if actor["status"] == "retired":
+                    raise TeamBoardError(
+                        "retired",
+                        f"Member '{actor_member_id}' is retired and cannot log retro events.",
+                    )
+                if actor["status"] == "failed":
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"Member '{actor_member_id}' has status 'failed' and cannot log retro events.",
+                    )
+                event = self.store.log_friction_event(
+                    run_id=run_id,
+                    reporter_member_id=actor_member_id,
+                    subject_role=subject_role,
+                    lens=lens.strip().lower(),
+                    scope=scope,
+                    severity=severity,
+                    rule_coverage=rule_coverage,
+                    summary=summary.strip(),
+                    wave_number=wave_number,
+                    subject_model=subject_model.strip() if isinstance(subject_model, str) and subject_model.strip() else None,
+                    evidence=list(evidence or []),
+                    suspected_source=suspected_source.strip() if isinstance(suspected_source, str) and suspected_source.strip() else None,
+                    tactical_tip=tactical_tip.strip() if isinstance(tactical_tip, str) and tactical_tip.strip() else None,
+                    candidate_fix=candidate_fix.strip() if isinstance(candidate_fix, str) and candidate_fix.strip() else None,
+                    conn=conn,
+                )
+            return {"action": "log", "event": event}
+
+        if action == "list":
+            if not run_id:
+                raise TeamBoardError("invalid_argument", "action='list' requires runId.")
+            if scope is not None and scope not in VALID_RETRO_SCOPES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid scope filter '{scope}'. Valid scopes: {sorted(VALID_RETRO_SCOPES)}.",
+                )
+            if severity is not None and severity not in VALID_RETRO_SEVERITIES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid severity filter '{severity}'. Valid severities: {sorted(VALID_RETRO_SEVERITIES)}.",
+                )
+            if status is not None and status not in VALID_RETRO_STATUSES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid status filter '{status}'. Valid statuses: {sorted(VALID_RETRO_STATUSES)}.",
+                )
+            events = self.store.list_friction_events(
+                run_id,
+                wave_number=wave_number,
+                scope=scope,
+                severity=severity,
+                status=status,
+                lens=lens,
+            )
+            return {"action": "list", "events": events}
+
+        if action == "history":
+            if scope is not None and scope not in VALID_RETRO_SCOPES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid scope filter '{scope}'. Valid scopes: {sorted(VALID_RETRO_SCOPES)}.",
+                )
+            if status is not None and status not in VALID_RETRO_STATUSES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid status filter '{status}'. Valid statuses: {sorted(VALID_RETRO_STATUSES)}.",
+                )
+            history = self.store.query_friction_history(
+                run_id=run_id,
+                project_root=project_root,
+                scope=scope,
+                lens=lens,
+                status=status,
+                limit=limit if limit is not None else 50,
+                include_run_metrics=include_run_metrics,
+                include_global=include_global,
+            )
+            return {"action": "history", **history}
+
+        if action == "update":
+            if not event_id or not status:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    "action='update' requires eventId and status.",
+                )
+            if status not in VALID_RETRO_STATUSES:
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Invalid retro status '{status}'. Valid statuses: {sorted(VALID_RETRO_STATUSES)}.",
+                )
+            if status in {"addressed", "dismissed"} and (resolution_note is None or not resolution_note.strip()):
+                raise TeamBoardError(
+                    "invalid_argument",
+                    f"Status '{status}' requires a non-empty resolutionNote explaining the disposition.",
+                )
+            with self.store.transaction() as conn:
+                existing = self.store.get_friction_event(event_id, conn=conn)
+                if run_id is not None and run_id != existing["runId"]:
+                    raise TeamBoardError(
+                        "forbidden",
+                        f"Friction event '{event_id}' belongs to run '{existing['runId']}', not '{run_id}'.",
+                    )
+                if actor_member_id is not None:
+                    target_run_id = existing["runId"]
+                    run = self.store.get_run(target_run_id, conn=conn)
+                    if run["waveStage"] == "aborted":
+                        _ensure_run_open(run)
+                    actor = self.store.get_member(target_run_id, actor_member_id, conn=conn)
+                    if actor["status"] == "retired":
+                        raise TeamBoardError(
+                            "retired",
+                            f"Actor '{actor_member_id}' is retired and cannot update retro events.",
+                        )
+                    if actor["status"] == "failed":
+                        raise TeamBoardError(
+                            "forbidden",
+                            f"Actor '{actor_member_id}' has status 'failed' and cannot update retro events.",
+                        )
+                    if actor["role"] not in RETRO_TRIAGE_ROLES:
+                        raise TeamBoardError(
+                            "forbidden",
+                            f"Role '{actor['role']}' is not authorized to update retro events "
+                            f"(allowed: {sorted(RETRO_TRIAGE_ROLES)}).",
+                        )
+                updated = self.store.update_friction_event(
+                    event_id=event_id,
+                    status=status,
+                    resolution_note=resolution_note.strip() if isinstance(resolution_note, str) else None,
+                    conn=conn,
+                )
+            return {"action": "update", "event": updated}
+
+        raise TeamBoardError(
+            "invalid_argument",
+            f"Unknown retro action '{action}'. Valid actions: 'log', 'list', 'history', 'update'.",
         )
 
     def wave_transition(

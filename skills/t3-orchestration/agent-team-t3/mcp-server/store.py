@@ -123,10 +123,37 @@ CREATE TABLE IF NOT EXISTS messages (
     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS friction_events (
+    event_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    project_root TEXT NOT NULL,
+    wave_number INTEGER,
+    reporter_member_id TEXT NOT NULL,
+    subject_role TEXT NOT NULL,
+    subject_model TEXT,
+    lens TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    rule_coverage TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    suspected_source TEXT,
+    tactical_tip TEXT,
+    candidate_fix TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    resolution_note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_members_run_wave ON members(run_id, wave_number, status);
 CREATE INDEX IF NOT EXISTS idx_messages_run_wave_kind ON messages(run_id, wave_number, kind, allowed);
 CREATE INDEX IF NOT EXISTS idx_issues_run_status ON issues(run_id, status);
 CREATE INDEX IF NOT EXISTS idx_decisions_run ON decisions(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_friction_run ON friction_events(run_id, wave_number, created_at);
+CREATE INDEX IF NOT EXISTS idx_friction_project_lens ON friction_events(project_root, lens, status);
+CREATE INDEX IF NOT EXISTS idx_friction_scope_lens ON friction_events(scope, lens, status);
 """
 
 
@@ -232,6 +259,31 @@ def _row_to_message(row: sqlite3.Row, *, include_details: bool = True) -> dict[s
     if include_details:
         payload["details"] = raw_details
     return payload
+
+
+def _row_to_friction_event(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "eventId": row["event_id"],
+        "runId": row["run_id"],
+        "projectRoot": row["project_root"],
+        "waveNumber": row["wave_number"],
+        "reporterMemberId": row["reporter_member_id"],
+        "subjectRole": row["subject_role"],
+        "subjectModel": row["subject_model"],
+        "lens": row["lens"],
+        "scope": row["scope"],
+        "severity": row["severity"],
+        "ruleCoverage": row["rule_coverage"],
+        "summary": row["summary"],
+        "evidence": json.loads(row["evidence_json"]),
+        "suspectedSource": row["suspected_source"],
+        "tacticalTip": row["tactical_tip"],
+        "candidateFix": row["candidate_fix"],
+        "status": row["status"],
+        "resolutionNote": row["resolution_note"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
 
 
 class TeamStore:
@@ -779,7 +831,7 @@ class TeamStore:
         self,
         *,
         run_id: str,
-        wave_number: int,
+        wave_number: int | None = None,
         kind: str,
         from_member_id: str | None = None,
         to_member_id: str | None = None,
@@ -787,8 +839,11 @@ class TeamStore:
         conn: sqlite3.Connection | None = None,
     ) -> int:
         with self._use_conn(conn, write=False) as c:
-            clauses = ["run_id = ?", "wave_number = ?", "kind = ?", "allowed = 1"]
-            params: list[Any] = [run_id, int(wave_number), kind]
+            clauses = ["run_id = ?", "kind = ?", "allowed = 1"]
+            params: list[Any] = [run_id, kind]
+            if wave_number is not None:
+                clauses.append("wave_number = ?")
+                params.append(int(wave_number))
             if from_member_id is not None:
                 clauses.append("from_member_id = ?")
                 params.append(from_member_id)
@@ -1034,3 +1089,336 @@ class TeamStore:
                 "openBacklogCount": open_backlog_count,
                 "recentMessages": recent_messages,
             }
+
+    def log_friction_event(
+        self,
+        *,
+        run_id: str,
+        reporter_member_id: str,
+        subject_role: str,
+        lens: str,
+        scope: str,
+        severity: str,
+        rule_coverage: str,
+        summary: str,
+        wave_number: int | None = None,
+        subject_model: str | None = None,
+        evidence: list[str] | None = None,
+        suspected_source: str | None = None,
+        tactical_tip: str | None = None,
+        candidate_fix: str | None = None,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        event_id = f"fr-{uuid.uuid4().hex[:8]}"
+        now = _utc_now()
+        with self._use_conn(conn, write=True) as c:
+            run = self.get_run(run_id, conn=c)
+            self.get_member(run_id, reporter_member_id, conn=c)
+            c.execute(
+                """
+                INSERT INTO friction_events (
+                    event_id, run_id, project_root, wave_number, reporter_member_id,
+                    subject_role, subject_model, lens, scope, severity, rule_coverage,
+                    summary, evidence_json, suspected_source, tactical_tip, candidate_fix,
+                    status, resolution_note, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)
+                """,
+                (
+                    event_id,
+                    run_id,
+                    run["projectRoot"],
+                    int(wave_number) if wave_number is not None else None,
+                    reporter_member_id,
+                    subject_role,
+                    subject_model,
+                    lens.strip().lower(),
+                    scope,
+                    severity,
+                    rule_coverage,
+                    summary,
+                    json.dumps(list(evidence or [])),
+                    suspected_source,
+                    tactical_tip,
+                    candidate_fix,
+                    now,
+                    now,
+                ),
+            )
+            row = c.execute(
+                "SELECT * FROM friction_events WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            return _row_to_friction_event(row)
+
+    def get_friction_event(
+        self,
+        event_id: str,
+        *,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        with self._use_conn(conn, write=False) as c:
+            row = c.execute(
+                "SELECT * FROM friction_events WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            if row is None:
+                raise TeamBoardError("not_found", f"Friction event '{event_id}' not found.")
+            return _row_to_friction_event(row)
+
+    def list_friction_events(
+        self,
+        run_id: str,
+        *,
+        wave_number: int | None = None,
+        scope: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+        lens: str | None = None,
+        conn: sqlite3.Connection | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._use_conn(conn, write=False) as c:
+            self.get_run(run_id, conn=c)
+            clauses = ["run_id = ?"]
+            params: list[Any] = [run_id]
+            if wave_number is not None:
+                clauses.append("wave_number = ?")
+                params.append(int(wave_number))
+            if scope is not None:
+                clauses.append("scope = ?")
+                params.append(scope)
+            if severity is not None:
+                clauses.append("severity = ?")
+                params.append(severity)
+            if status is not None:
+                clauses.append("status = ?")
+                params.append(status)
+            if lens is not None:
+                clauses.append("lens = ?")
+                params.append(lens.strip().lower())
+            sql = f"SELECT * FROM friction_events WHERE {' AND '.join(clauses)} ORDER BY created_at ASC, rowid ASC"
+            rows = c.execute(sql, params).fetchall()
+            return [_row_to_friction_event(r) for r in rows]
+
+    def update_friction_event(
+        self,
+        *,
+        event_id: str,
+        status: str,
+        resolution_note: str | None = None,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        with self._use_conn(conn, write=True) as c:
+            existing = self.get_friction_event(event_id, conn=c)
+            new_note = resolution_note if resolution_note is not None else existing["resolutionNote"]
+            c.execute(
+                """
+                UPDATE friction_events
+                SET status = ?, resolution_note = ?, updated_at = ?
+                WHERE event_id = ?
+                """,
+                (status, new_note, now, event_id),
+            )
+            return self.get_friction_event(event_id, conn=c)
+
+    def query_friction_history(
+        self,
+        *,
+        run_id: str | None = None,
+        project_root: str | None = None,
+        scope: str | None = None,
+        lens: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        include_run_metrics: bool = True,
+        include_global: bool = True,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        safe_limit = max(1, min(int(limit), 500))
+        with self._use_conn(conn, write=False) as c:
+            current_run: dict[str, Any] | None = None
+            current_run_events: list[dict[str, Any]] = []
+            if run_id is not None:
+                current_run = self.get_run(run_id, conn=c)
+                current_run_events = self.list_friction_events(run_id, conn=c)
+
+            effective_project = project_root if project_root is not None else (
+                current_run["projectRoot"] if current_run is not None else None
+            )
+
+            clauses: list[str] = []
+            params: list[Any] = []
+            if effective_project is not None:
+                if include_global:
+                    clauses.append("(project_root = ? OR scope IN ('workflow', 'harness'))")
+                else:
+                    clauses.append("project_root = ?")
+                params.append(effective_project)
+            if scope is not None:
+                clauses.append("scope = ?")
+                params.append(scope)
+            if lens is not None:
+                clauses.append("lens = ?")
+                params.append(lens.strip().lower())
+            if status is not None:
+                clauses.append("status = ?")
+                params.append(status)
+
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            all_rows = c.execute(
+                f"SELECT * FROM friction_events {where_sql} ORDER BY created_at DESC, rowid DESC",
+                params,
+            ).fetchall()
+            all_events = [_row_to_friction_event(r) for r in all_rows]
+            recent_events = all_events[:safe_limit]
+
+            recurrence_source = (
+                all_events
+                if status is not None
+                else [ev for ev in all_events if ev["status"] != "dismissed"]
+            )
+
+            groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+            for ev in recurrence_source:
+                src_key = (ev["suspectedSource"] or "").strip().lower()
+                lens_key = ev["lens"].strip().lower()
+                key = (lens_key, ev["scope"], src_key)
+                grp = groups.get(key)
+                if grp is None:
+                    grp = {
+                        "lens": lens_key,
+                        "scope": ev["scope"],
+                        "suspectedSource": ev["suspectedSource"],
+                        "runIds": set(),
+                        "eventCount": 0,
+                        "latestAt": ev["createdAt"],
+                        "sampleSummaries": [],
+                    }
+                    groups[key] = grp
+                grp["runIds"].add(ev["runId"])
+                grp["eventCount"] += 1
+                if ev["createdAt"] > grp["latestAt"]:
+                    grp["latestAt"] = ev["createdAt"]
+                if len(grp["sampleSummaries"]) < 3 and ev["summary"] not in grp["sampleSummaries"]:
+                    grp["sampleSummaries"].append(ev["summary"])
+
+            recurrence_summary: list[dict[str, Any]] = []
+            for grp in groups.values():
+                run_count = len(grp["runIds"])
+                event_count = grp["eventCount"]
+                recurrence_summary.append(
+                    {
+                        "lens": grp["lens"],
+                        "scope": grp["scope"],
+                        "suspectedSource": grp["suspectedSource"],
+                        "runCount": run_count,
+                        "eventCount": event_count,
+                        "meetsRuleOfTwo": run_count >= 2 or event_count >= 2,
+                        "latestAt": grp["latestAt"],
+                        "sampleSummaries": grp["sampleSummaries"],
+                    }
+                )
+            recurrence_summary.sort(
+                key=lambda item: (
+                    item["meetsRuleOfTwo"],
+                    item["runCount"],
+                    item["eventCount"],
+                    item["latestAt"],
+                ),
+                reverse=True,
+            )
+
+            result: dict[str, Any] = {
+                "recurrenceSummary": recurrence_summary,
+                "recentEvents": recent_events,
+            }
+            if run_id is not None:
+                result["currentRunEvents"] = current_run_events
+
+            if include_run_metrics:
+                metrics_clauses: list[str] = []
+                metrics_params: list[Any] = []
+                if effective_project is not None:
+                    metrics_clauses.append("r.project_root = ?")
+                    metrics_params.append(effective_project)
+                r_where = f"WHERE {' AND '.join(metrics_clauses)}" if metrics_clauses else ""
+
+                total_runs = int(
+                    c.execute(f"SELECT COUNT(*) FROM runs r {r_where}", metrics_params).fetchone()[0]
+                )
+                recent_run_rows = c.execute(
+                    f"""
+                    SELECT r.run_id, r.project_root, r.feature_branch, r.wave_stage, r.created_at, r.updated_at
+                    FROM runs r
+                    {r_where}
+                    ORDER BY r.created_at DESC, r.rowid DESC
+                    LIMIT 20
+                    """,
+                    metrics_params,
+                ).fetchall()
+                recent_runs = [
+                    {
+                        "runId": r["run_id"],
+                        "projectRoot": r["project_root"],
+                        "featureBranch": r["feature_branch"],
+                        "waveStage": r["wave_stage"],
+                        "createdAt": r["created_at"],
+                        "updatedAt": r["updated_at"],
+                    }
+                    for r in recent_run_rows
+                ]
+
+                avg_row = c.execute(
+                    f"""
+                    SELECT AVG(w.review_rounds_used)
+                    FROM waves w
+                    JOIN runs r ON r.run_id = w.run_id
+                    {r_where}
+                    """,
+                    metrics_params,
+                ).fetchone()
+                avg_review_rounds = round(float(avg_row[0]), 2) if avg_row and avg_row[0] is not None else 0.0
+
+                failed_rows = c.execute(
+                    f"""
+                    SELECT m.model, COUNT(*) AS failed_count
+                    FROM members m
+                    JOIN runs r ON r.run_id = m.run_id
+                    {r_where + (' AND ' if r_where else 'WHERE ')}m.status = 'failed'
+                    GROUP BY m.model
+                    ORDER BY failed_count DESC, m.model ASC
+                    LIMIT 10
+                    """,
+                    metrics_params,
+                ).fetchall()
+                failed_by_model = [
+                    {"model": r["model"], "failedCount": int(r["failed_count"])}
+                    for r in failed_rows
+                ]
+
+                rej_rows = c.execute(
+                    f"""
+                    SELECT COALESCE(msg.rejection_reason, 'unknown') AS reason, COUNT(*) AS cnt
+                    FROM messages msg
+                    JOIN runs r ON r.run_id = msg.run_id
+                    {r_where + (' AND ' if r_where else 'WHERE ')}msg.allowed = 0
+                    GROUP BY reason
+                    ORDER BY cnt DESC, reason ASC
+                    LIMIT 10
+                    """,
+                    metrics_params,
+                ).fetchall()
+                top_rejections = [
+                    {"reason": r["reason"], "count": int(r["cnt"])}
+                    for r in rej_rows
+                ]
+
+                result["runMetrics"] = {
+                    "totalRuns": total_runs,
+                    "recentRuns": recent_runs,
+                    "avgReviewRounds": avg_review_rounds,
+                    "failedMembersByModel": failed_by_model,
+                    "topPolicyRejections": top_rejections,
+                }
+
+            return result
