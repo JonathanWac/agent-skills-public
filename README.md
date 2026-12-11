@@ -8,7 +8,7 @@ Reusable agent skills for coding harnesses that read `SKILL.md` folders (Claude 
 | :--- | :--- | :--- |
 | `skills/core-workflow` | Lean default workflow pack: spec and plan authoring, bug diagnosis, completion verification, plus manual-only power tools (`/how`, `/why`, `/blast-radius`, `/sharpen`, `/correct`, `/unslop`, `/improve-codebase-architecture`). | Yes — works with any harness. |
 | `skills/t3-orchestration` | Team execution skills: `agent-team-t3` (Product Owner, Senior Engineer, worktree waves, review, verification) and `dynamic-plan-execution-t3` (single-writer milestone executor). | Yes, but designed for T3 Code, where cross-provider delegation tools exist. |
-| `skills/workflow-utilities` | Standalone helpers: `verify-app-setup`, `group-pending-commits`, `handoff-session`, `intelligent-critique`. | Yes. |
+| `skills/workflow-utilities` | Standalone helpers: `verify-app-setup`, `group-pending-commits`, `handoff-session`, `intelligent-critique`, `retro`. | Yes. |
 | `skills/superpowers` | Upstream Superpowers skill set, kept intact with its own provenance and license files. | Yes. |
 | `skills/superpowers-t3-bridge` | `workflow-router`, which routes between the Superpowers workflow skills and the T3 executors. | Only with `superpowers` and `t3-orchestration`. |
 
