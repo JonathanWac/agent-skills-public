@@ -171,8 +171,8 @@ def _run_mode_q():
         "id": "runMode",
         "title": "How should the orchestrator handle issues during this run?",
         "options": [
-            {"id": "off", "label": "Off (Recommended)"},
-            {"id": "observe", "label": "Observe — log issues and write a retro"},
+            {"id": "observe", "label": "Observe — log issues and write a retro (Recommended)"},
+            {"id": "off", "label": "Off — standard execution"},
             {"id": "guided", "label": "Guided — correct issues and write a retro"},
         ],
     }
@@ -260,11 +260,16 @@ def test_rejects_missing_or_malformed_run_mode():
     assert any("axis order mismatch" in e and "runMode" in e for e in validate(payload))
     payload["questions"].append(run_mode)
     options = payload["questions"][-1]["options"]
-    options[0], options[2] = options[2], options[0]
+    options[0], options[1] = options[1], options[0]
     assert any("runMode: expected canonical option IDs" in e for e in validate(payload))
-    options[0], options[2] = options[2], options[0]
+    options[0], options[1] = options[1], options[0]
+    options[0]["label"] = "Observe — log issues and write a retro"
+    options[1]["label"] = "Off — standard execution (Recommended)"
+    assert any("runMode: only Observe" in e for e in validate(payload))
+    options[0]["label"] = "Observe — log issues and write a retro (Recommended)"
+    options[1]["label"] = "Off — standard execution"
     options[-1]["label"] += " (Recommended)"
-    assert any("runMode: only Off" in e for e in validate(payload))
+    assert any("runMode: only Observe" in e for e in validate(payload))
 
 
 def test_omits_already_locked_or_pending_run_mode():

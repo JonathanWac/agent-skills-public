@@ -50,6 +50,15 @@ Use these `lens` IDs. Add a new kebab-case ID only when none fits.
 - `cost-hotspot`: wasted dispatches or passes, over-budget units, avoidable user interventions, redundant reference reads.
 - `route-fit`: a model clearly too weak or too strong for its role (points to `config/models.json`, not prompt text).
 
+**Team / process (shared with `agent-team-t3` and `/retro`)**
+- `command-thrash`: ≥3 repeated failing commands or edit-revert loops on the same issue.
+- `contract-mismatch`: missing or drifted shared interface contract forcing rework or mid-flight adjustment.
+- `merge-conflict`: overlapping ownership or semantic integration friction.
+- `policy-rejection`: repeated board/policy guardrail rejections signaling unclear prompts or tool friction.
+- `harness-tool-friction`: MCP discovery miss, provider/quota outage, worktree, or host-environment quirk.
+- `verification-gap`: `PARTIAL`/`NOT RUN` check, missing fixture, or repeatable live catch worth graduating to L0.
+- `plan-defect`: stale assumption or poor task/milestone boundary in the source plan.
+
 **Positive**
 - `worked-well`: a rule, brief, or route that clearly prevented a problem or worked smoothly. These feed the retro's "keep as-is" list.
 
@@ -85,6 +94,6 @@ After the normal handoff, write `<evidence dir>/observation-retro.md` and print 
 3. **Proposed skill changes.** For each: exact file and section, before/after wording snippet, the observation IDs it addresses, and confidence. Label it `change` when it is recurring within the run, high-severity, or a fabricated-evidence or safety issue. Label one-off, low-impact items `watch`.
 4. **Routing suggestions.** `route-fit` items, kept separate from prompt or rule fixes (e.g., "Terra reviewer at medium effort nitpicked on 3/3 units → consider Mid reviewer at high effort").
 5. **Keep as-is.** Items from `worked-well` that a future edit should not regress.
-6. **Plan-quality and host-tooling notes.** Issues not attributable to the skill, so they aren't misdirected into skill edits.
+6. **Plan-quality, repo (`/correct`), and host-tooling notes.** Separate issues rooted in the target repository (candidates for `/correct` mechanical guards or `verify-app` checks) from plan-quality or host-tooling issues, so none are misdirected into skill edits.
 
-If no problems were observed, say so plainly and still list the `worked-well` items. Never apply proposed changes; offer to take them into a skill-editing session afterward.
+If no problems were observed, say so plainly and still list the `worked-well` items. Never apply proposed changes; offer to take skill items into a skill-editing session or hand repo items to `/correct` afterward.

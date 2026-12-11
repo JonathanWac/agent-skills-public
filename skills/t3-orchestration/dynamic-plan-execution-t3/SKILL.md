@@ -7,7 +7,7 @@ description: Use when executing an approved implementation plan, or an explicit 
 
 Use only for an approved implementation plan (e.g., from `writing-plans`), or an explicit execution request with clear scope and authorization. Follow the live T3 tool contract. Do not layer a second executor. Default commits to `none`.
 
-**Run mode (opt-in):** offer Off, Observe, and Guided on the Phase 1 lock card. The `observe` invocation flag or an explicit request for observation preselects and locks Observe. Once Observe or Guided is locked, read [observation-mode](references/observation-mode.md) before Phase 2. Open [guided-mode](references/guided-mode.md) only after a submitted Guided selection, before starting or resuming Guided work.
+**Run mode (recommended: Observe):** offer Observe (Recommended), Off, and Guided on the Phase 1 lock card. The `observe` invocation flag or an explicit request for observation preselects and locks Observe. Once Observe or Guided is locked, read [observation-mode](references/observation-mode.md) before Phase 2. Open [guided-mode](references/guided-mode.md) only after a submitted Guided selection, before starting or resuming Guided work.
 
 ## Progressive Disclosure (Read Only When Entering Each Phase)
 

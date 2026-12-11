@@ -330,11 +330,11 @@ def validate(data: dict) -> list[str]:
         option_ids = _check_unique_option_ids("runMode", options, errors)
         if len(options) > max_options:
             errors.append(f"runMode: option count {len(options)} exceeds maxOptions {max_options}")
-        if option_ids != ["off", "observe", "guided"]:
-            errors.append(f"runMode: expected canonical option IDs ['off', 'observe', 'guided'], got {option_ids}")
+        if option_ids != ["observe", "off", "guided"]:
+            errors.append(f"runMode: expected canonical option IDs ['observe', 'off', 'guided'], got {option_ids}")
         recommended = [o.get("id") for o in options if _is_recommended(str(o.get("label", "")))]
-        if recommended != ["off"]:
-            errors.append("runMode: only Off must carry (Recommended)")
+        if recommended != ["observe"]:
+            errors.append("runMode: only Observe must carry (Recommended)")
 
     # Validate strategy question
     if "strategy" in by_id:
