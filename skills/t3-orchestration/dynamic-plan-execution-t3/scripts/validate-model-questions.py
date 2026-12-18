@@ -1,7 +1,7 @@
 """Validate streamlined T3 lock-form descriptors and submitted locks against config/models.json.
 
 Validates:
-- Fixed canonical family order from config familyOrder: Anthropic, Codex, Antigravity, Cursor, OpenCode (omitting only
+- Fixed canonical family order from config familyOrder: Anthropic, Codex, Antigravity, OpenCode (omitting only
   unavailable families, or families declared in overflowFamilies when the host shows fewer options than are live).
 - Exact canonical strategy IDs and unique option IDs on every question.
 - Separate builderFamily and reviewerFamily questions (reviewerFamily omitted on Simple).

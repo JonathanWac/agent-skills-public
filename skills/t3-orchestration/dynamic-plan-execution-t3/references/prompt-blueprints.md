@@ -79,7 +79,7 @@ Used on any deterministic convergence/oscillation trigger.
 
 Parent-tool fallback only.
 
-> You are a read-only questioner using `[confirmed Claude Code or Codex route]` in `[working dir]`. Confirm the parent already printed the live quota strip, verification proposal (or Simple not-applicable line), and model resolution summary this turn; if not, return a blocker. Open the host's clickable single-select card with up to four options per question. Use `[validated questions and labels from parent]` in the supplied order. Preserve fixed canonical family order from `config/models.json` (`Anthropic`, `Codex`, `Antigravity`, `Cursor`) and `(Recommended)` tags verbatim. Do not edit files, print a chat quiz, or dispatch roles. Stop after opening the card and return submitted answers (including any free-text Other input) or `PENDING`.
+> You are a read-only questioner using `[confirmed Claude Code or Codex route]` in `[working dir]`. Confirm the parent already printed the live quota strip, verification proposal (or Simple not-applicable line), and model resolution summary this turn; if not, return a blocker. Open the host's clickable single-select card with up to four options per question. Use `[validated questions and labels from parent]` in the supplied order. Preserve fixed canonical family order from `config/models.json` (`Anthropic`, `Codex`, `Antigravity`, `OpenCode`) and `(Recommended)` tags verbatim. Do not edit files, print a chat quiz, or dispatch roles. Stop after opening the card and return submitted answers (including any free-text Other input) or `PENDING`.
 
 ## Replacement Builder
 

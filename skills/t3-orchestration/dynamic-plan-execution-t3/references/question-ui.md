@@ -13,11 +13,10 @@ In the same turn before opening the card, print (or send via `send_to_user` if l
 ## Discover Live Question Tool
 
 Prefer callable tools in order (a 4-option single-select is suitable; do not stop for missing 8-option capacity or missing multi-select):
-1. `AskQuestion` (Cursor)
-2. `AskUserQuestion` (Claude Code)
-3. `ask_question` (Antigravity)
-4. `request_user_input_async` / `request_user_input` (Codex)
-5. `ask_user_question` (`t3-code` MCP)
+1. `AskUserQuestion` (Claude Code)
+2. `ask_question` (Antigravity)
+3. `request_user_input_async` / `request_user_input` (Codex)
+4. `ask_user_question` (`t3-code` MCP)
 
 `t3_pending_request` only reads/answers open cards; `request_secret`, `preview_dialog`, and `html_render` are not lock cards. If this parent lacks a suitable 4-option single-select tool, delegate at most one read-only Claude Code or Codex questioner with confirmed support (see [prompt-blueprints](prompt-blueprints.md#lock-form-questioner)) and link its thread verbatim. If no card path exists, report the schema blocker and stop.
 
@@ -28,7 +27,7 @@ Reconcile existing unanswered requests first and omit already-locked axes. Build
 | # | Axis ID | Standard / Checkpointed | Simple |
 | --- | --- | --- | --- |
 | 1 | `strategy` | Canonical 4 IDs (`simple`, `standard`, `checkpointed-risk`, `checkpointed-slices`); recommended carries 4-factor reason | Same |
-| 2 | `builderFamily` | Fixed canonical order from `config/models.json` `familyOrder` (`Anthropic`, `Codex`, `Antigravity`, `Cursor`, `OpenCode`) | Same |
+| 2 | `builderFamily` | Fixed canonical order from `config/models.json` `familyOrder` (`Anthropic`, `Codex`, `Antigravity`, `OpenCode`) | Same |
 | 3 | `reviewerFamily` | Fixed canonical order from `config/models.json` `familyOrder` | **Omitted** |
 | 4 | `tierPreset` | 4 presets from `config/models.json` `tierPresetOrder` | 3 builder tiers (`workhorse`, `mid`, `high`) |
 | 5 | `verification` | `Approve` option(s) naming exact live `providerInstanceId/model`, plus `Adjust` and `Skip` | **Omitted** |
@@ -40,7 +39,7 @@ Reconcile existing unanswered requests first and omit already-locked axes. Build
 - **Run mode:** Ask “How should the orchestrator handle issues during this run?” Offer, in order, **Observe — log issues and write a retro (Recommended)**, **Off — standard execution**, and **Guided — correct issues and write a retro**. Guided is available regardless of the parent model or effort. Treat the invocation flag `observe` or explicit request for observation as a locked `observe` answer and omit `runMode` in that case. Keep the Guided reference out of card preparation and delegated questioner briefs.
 - **Commit policy (optional):** Omit `commitPolicy` unless the user or plan explicitly asks for commit authorization at lock (default remains `none`). When included, append it after `runMode` with canonical IDs `none`, `after-review`, and `after-plan` ([strategies](strategies.md#commit-policy)), carrying `(Recommended)` on `none` unless overridden in `recommendations.commitPolicy`.
 - **Host question-count limit:** Prefer a supported host tool that can display all unlocked questions together. If a confirmed limit prevents that, validate the full logical descriptor, ask the existing axes first, then ask only `runMode` after those answers arrive. Preserve those answers and wait for the mode submission before dispatch. Use this same reconciliation for an unanswered pre-upgrade card with no mode question after its original answers arrive.
-- **Fixed canonical family order:** Always list live families in `config/models.json` `familyOrder` (`Anthropic`, `Codex`, `Antigravity`, `Cursor`, `OpenCode`)—never reorder families. Append `(Recommended)` to the single recommended family and name it in the question title. Omit completely unauthenticated/unavailable families and note the reason on the card; the only other omission is capacity overflow below.
+- **Fixed canonical family order:** Always list live families in `config/models.json` `familyOrder` (`Anthropic`, `Codex`, `Antigravity`, `OpenCode`)—never reorder families. Append `(Recommended)` to the single recommended family and name it in the question title. Omit completely unauthenticated/unavailable families and note the reason on the card; the only other omission is capacity overflow below.
 - **Capacity overflow (more live families than option slots):** Fill every slot, keeping canonical order, and list the left-off families in the descriptor's `overflowFamilies`. Neither the recommended builder nor the recommended reviewer family may overflow, and one list applies to both family questions. Name the overflow families in each family question's text as available through **Other**; an Other reply naming exactly one of those family labels selects that family and resolves through `config/models.json` like a card option. Leave `overflowFamilies` empty when every live family fits.
 - **Unsupported tiers:** Whenever OpenCode is live, list `opencode/high` in `unavailableCombinations`. A submitted selection that lands on it (a `high-assurance` OpenCode reviewer, or a Simple `high` OpenCode builder) is re-collected, never substituted.
 - **`tierPreset` options (Standard / Checkpointed):** Load labels from `config/models.json` `tierPresets` (`economy`, `workhorse-mid-review`, `balanced`, `high-assurance`). Never add a `max` or `custom` slot—T3's built-in free-text **Other** box on every question handles one-off overrides (such as High+High or a custom browser verifier).
@@ -65,7 +64,7 @@ Raised immediately before dispatching any verifier or preflight that may use com
 
 ## Red Flags (Wrong Shape)
 - Printing a markdown/numbered chat quiz instead of raising the card.
-- Reordering families out of `Anthropic`, `Codex`, `Antigravity`, `Cursor`, `OpenCode`, or leaving a live family off the card without declaring it in `overflowFamilies`.
+- Reordering families out of `Anthropic`, `Codex`, `Antigravity`, `OpenCode`, or leaving a live family off the card without declaring it in `overflowFamilies`.
 - Adding `max` or `custom` slots to `tierPreset`, or asking `reviewerFamily`/`verification`/`modifiers` on `Simple`.
 - Opening `verification` before the proposal and quota strip were shown this turn (`verificationProposalShown: true`).
 - Offering a wrong/non-Codex verifier for a native desktop computer-use check, or omitting `Adjust`/`Skip`.

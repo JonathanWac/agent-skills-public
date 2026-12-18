@@ -40,7 +40,7 @@ Dispatched by the **Senior Engineer** asynchronously **right after `team_wave_tr
 - **PO handoff to SE (required because SE has zero parent history):** When Wave Observers are enabled (`lead-builder`/`full-team` with Retro ON, or `solo-se` forced-on), PO MUST pass `Retro mode`, the approved `Wave Observer` route inside `<rosterJson>`, AND either paste the Wave Observer Prompt Blueprint below inline into SE's brief or pass the absolute path to the installed `references/retro.md`.
 - **Pre-register & dispatch (by SE right after `reset-wave(waveNumber=N)`):**
   1. `team_register_member(runId, actorMemberId="<seMemberId>", role="observer", waveNumber=<N>, model="<lowTierModel>", memberId="observer-w<N>-1")` (omit `threadId`).
-  2. `delegate_task(..., role="research", mode="async")` on Low-tier (`codex/gpt-6-luna`, `opencode/opencode-go/deepseek-v4.1-flash`, or `cursor/composer-2.5` with `fastMode: false`).
+  2. `delegate_task(..., role="research", mode="async")` on Low-tier (`opencode/opencode-go/deepseek-v4.1-flash` with `variant: "t3:default"`, or `codex/gpt-6-luna` with `reasoningEffort: "low"`).
   3. Immediately bind `threadId` via `team_register_member(runId, actorMemberId="<seMemberId>", memberId="observer-w<N>-1", threadId=<childThreadId>)` and continue directly to Wave `N+1` / cleanup without waiting.
 
 ### Prompt Blueprint — Wave Observer
@@ -79,7 +79,7 @@ Dispatched asynchronously by the **Product Owner** right after `complete-run` in
 
 - **Pre-register & dispatch (in PO's final handback turn):**
   1. `team_register_member(runId, actorMemberId="po-1", role="synthesizer", model="<approvedSynthesizerModel>", memberId="synthesizer-1")` (omit `threadId`).
-  2. `delegate_task(..., role="review", mode="async")` on Mid-tier by default (`codex/gpt-6.1-terra`, `claudeAgent/claude-sonnet-5-5`, `cursor/grok-4.6` with `fastMode: false`, or `opencode/opencode-go/kimi-k3.1-pro` with `variant: "high"`), or High-tier ONLY when explicitly approved on the Launch Card.
+  2. `delegate_task(..., role="review", mode="async")` on Mid-tier by default (`codex/gpt-6.1-terra`, `claudeAgent/claude-sonnet-5-5`, or `opencode/opencode-go/kimi-k3.1-pro` with `variant: "high"`), or High-tier ONLY when explicitly approved on the Launch Card.
   3. Immediately bind `threadId` via `team_register_member(runId, actorMemberId="po-1", memberId="synthesizer-1", threadId=<childThreadId>)`, then send the full build handback with a 1-line note that the post-run retro brief will follow shortly.
   4. On wakeup, PO presents the **Process Improvement Brief** verbatim/concisely and asks which proposals (if any) the user wants applied or handed to `/correct`.
 
