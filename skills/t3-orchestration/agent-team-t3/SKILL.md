@@ -24,7 +24,7 @@ Invoking `/agent-team-t3` works in **any new or existing thread**—you never ne
 2. Distill whatever input exists (an approved plan file, spec, ticket, or prior conversation) into a crisp, self-contained **Product Brief** by extracting these 5 generic execution inputs **if present** (deriving missing ones cleanly without requiring any specific document schema):
    - **Goal & Non-Goals:** What is being built and why (referencing a plan path if one exists), plus explicit out-of-scope boundaries.
    - **Constraints (Hard Limiters):** Must-do rules, non-negotiable invariants, or dataset/fixture requirements—**copy verbatim** into `team_init_run(constraints)` whenever the input lists them.
-   - **Interfaces & Dependency Order:** Any declared module contracts, wire shapes, or task/wave ordering to forward to SE for seeding `team_record_decision` and wave splits (SE derives them if absent).
+   - **Execution Strategy, Interfaces & Dependency Order:** Any architect-declared `Execution Strategy` (recommended mode, Wave 0 contracts/exemplar, cohesive tracks/work packets, disjoint `Owned Paths`, suggested tiers, and parallel `Local Check Policy`), plus module contracts, wire shapes, or task ordering to forward verbatim to SE for seeding `team_record_decision` and wave splits (SE derives them if absent).
    - **Named Risks / Failure Modes / Acceptance Criteria:** Any explicitly named invariants, edge cases, or failure modes to forward into Wave Reviewer Pass 1 checks (derived from goal + diff if absent).
    - **Verification Plan:** Repo-local `.agents/skills/verify-app/SKILL.md` (if present) and/or plan or user-specified commands and live verification datasets.
 3. Ask targeted clarifying questions **only** if a missing product decision would materially change the build.
@@ -52,8 +52,8 @@ Before launching:
 1. **Check live capabilities:** Call `orchestrator_capabilities` once (and optionally check `harness-usage` if installed to spread load across harnesses with headroom). If a coding model-guide skill matching a live provider is installed, consult it as advisory input (see `references/model-routing.md`). If optional companion skills are absent, continue cleanly.
 2. **Select the recommended Execution Mode** based on the plan's actual shape (see `references/model-routing.md` for model mapping):
    - **`solo-se` (Compact Team — default for cohesive small/medium plans):** Best for ~3–15 files, single cohesive UI/backend slices, or tightly coupled edits. One Mid-tier SE builds directly on `feat/<slug>` in 1 or more review waves + runs full L0 → fresh independent Reviewer(s) (different provider preferred when quota allows) → Verifier. Keeps PO clean and avoids cold-start fragmentation.
-   - **`lead-builder` (Lead SE + Serial Cheap Builders — default for medium-to-large sequential plans):** Best when tasks build sequentially on one another or don't justify parallel worktrees, yet bulk implementation would bloat SE's context or burn Mid-tier quota. One Mid-tier SE stays clean on architecture/contracts, pre-declares `decisions`, and dispatches **1–2 tightly scoped tasks at a time** to a single cheap builder (`isolation: "shared"` on `feat/<slug>`, no worktrees, no Integrator) → SE runs full L0 → fresh Reviewer(s) → optional cleanup builder → Verifier.
-   - **`full-team` (Parallel Worktree Waves):** Best for large multi-module builds with **≥ 2 waves that each have ≥ 2 truly independent parallel builders** (or 20+ files / multiple separate subsystems where parallel worktrees save meaningful wall-clock time and prevent context rot).
+   - **`lead-builder` (Lead SE + Serial Builders — default for medium-to-large sequential plans):** Best when tasks build sequentially on one another or don't justify parallel worktrees, yet bulk implementation would bloat SE's context or burn Mid-tier quota. One Mid-tier SE stays clean on architecture/contracts, absorbs tiny contract/glue edits directly, pre-declares `decisions`, and dispatches **cohesive slices (typically 2–5 related tasks / 1 logical deliverable)** to a single cheap or mid builder (`isolation: "shared"` on `feat/<slug>`, no worktrees, no Integrator) → SE runs full L0 → fresh Reviewer(s) → optional cleanup builder → Verifier.
+   - **`full-team` (Parallel Worktree Tracks & Waves):** Best whenever a plan has **≥ 1 parallel wave with ≥ 2 genuinely independent tracks** (non-overlapping `ownedPaths`) where parallel worktrees save meaningful wall-clock time—from a lean 1-wave / 2–3 continuous-track build up to large multi-wave subsystems. SE lands any Wave 0 shared contracts/exemplar upfront, dispatches cohesive multi-task tracks with an explicit `Local Check Policy` (preventing cross-track compile/test false alarms), merges clean 2–3 disjoint-track waves directly (reserving a separate Wave Integrator for complex or 4+ builder waves), runs full L0 once on the merged branch, and routes blocking review findings to one focused fix pass.
    - **`inline-po` (Tiny-plan escape hatch):** Offered as an option for tiny plans (≤ ~5 files) or tight visual tweaks where PO already holds warm context; PO implements inline, runs L0, dispatches 1 fresh reviewer (different provider preferred when quota allows), verifies, commits all work cleanly, and merges back into `<baseBranch>` (deleting `<featureBranch>`) if working on a separate branch and merge-back was approved (no SE or team board run).
 3. **Verify `t3-team-board` MCP availability** (for `solo-se`, `lead-builder`, and `full-team`): Confirm the 9 `team_*` tools are reachable. If missing, offer to register the bundled zero-dependency server via `t3_mcp_server_update`:
    - `name`: `"t3-team-board"`
@@ -86,8 +86,8 @@ PO (Main Chat, stays clean)
   ├─ For each Wave N (1 or more sequential review checkpoints):
   │    ├─ team_wave_transition("open-wave", waveNumber=N) [+ team_record_decision contracts]
   │    ├─ solo-se: SE implements Wave N directly on feat/<slug> + runs FULL L0
-  │    │  lead-builder: SE dispatches 1-2 tightly scoped sequential Builders (`isolation: "shared"` on feat/<slug>;
-  │    │                no worktrees, no Integrator; builders record post-task `decisions`) -> SE runs FULL L0
+  │    │  lead-builder: SE absorbs tiny contract/glue edits directly and dispatches cohesive 2-5 task sequential Builders
+  │    │                (`isolation: "shared"` on feat/<slug>; no worktrees, no Integrator; builders record post-task `decisions`) -> SE runs FULL L0
   │    ├─ team_wave_transition("start-review", mergedCommit=<HEAD>)  [directly from building!]
   │    ├─ Pre-register & dispatch fresh read-only Wave Reviewer (Pass 1) on <baseCommit>..<HEAD>
   │    │    ├─ blocking   -> review-blocking to SE (<=2 rounds)
@@ -104,7 +104,7 @@ PO (Main Chat, stays clean)
        └─ [retro ON or `solo-se` pain trigger]: PO delivers handback + dispatches async Synthesizer (`team_retro(history)`) -> Process Improvement Brief
 ```
 
-### Parallel Worktree Waves (`full-team` — Large Multi-Module Builds)
+### Parallel Worktree Tracks & Waves (`full-team`)
 
 ```text
 PO (Main Chat)
@@ -114,16 +114,17 @@ PO (Main Chat)
   │
   ▼  Senior Engineer (1 persistent lead)
   ├─ Optional: cheap read-only Explorers (`opencode-go/deepseek-v4.1-flash` / `gpt-6-luna`) to scout unfamiliar code
-  ├─ Wave 0 (empty repo only): single shared scaffold + initial commit
+  ├─ Wave 0 (empty repo OR shared contracts/exemplar): SE commits foundation directly on feat/<slug>
   ├─ For each Wave N:
   │    ├─ team_wave_transition("open-wave") + team_record_decision (pre-declared contracts!)
-  │    ├─ Multi-builder wave: Pre-register & dispatch parallel Builders (`isolation: "worktree"`, non-overlapping `ownedPaths`), then bind threadIds
+  │    ├─ Multi-builder wave: Pre-register & dispatch 2-4 cohesive track Builders (`isolation: "worktree"`, non-overlapping `ownedPaths`, explicit `Local Check Policy`), then bind threadIds
   │    │    ├─ One-way `contract-update` steer ONLY if sibling is still "working" (<=3/pair)
-  │    │    └─ `start-integration` -> Wave Integrator (`isolation: "shared"`): merge `--no-ff` + full L0 + commit
+  │    │    ├─ Clean 2-3 disjoint tracks: SE merges `--no-ff` directly + runs full L0 -> `start-review` (skip Integrator)
+  │    │    └─ Complex or 4+ tracks: `start-integration` -> Wave Integrator (`isolation: "shared"`): merge `--no-ff` + full L0 + commit
   │    ├─ Single-builder wave shortcut: skip Integrator; SE merges or builds directly + full L0 -> `start-review`
   │    ├─ `start-review` -> Fresh read-only Wave Reviewer (Pass 1) on <waveBaseCommit>..<waveMergedCommit>
   │    │    ├─ blocking   -> `review-blocking` to SE (always routed via SE; <=2 rounds)
-  │    │    │                SE applies small fix directly OR sends `directive` to Integrator (waits for `fix-ready`) -> fresh delta Pass 2
+  │    │    │                SE applies small fix directly, dispatches 1 focused shared fix builder (when no Integrator), OR sends `directive` to active Integrator (waits for `fix-ready`) -> full L0 -> fresh delta Pass 2
   │    │    ├─ backlog    -> team_backlog(action="log") (non-blocking)
   │    │    └─ preference -> dropped
   │    └─ team_wave_transition("reset-wave") + concise `wave-update` to PO
@@ -154,7 +155,7 @@ All cross-agent coordination messages use the two-step gate: call `team_prepare_
 ## 6. Hard Safety & Verification Gates
 
 - **Subagent model policy:** `claude-fable-*` is unconditionally forbidden for worker roles. `gpt-*-astra` is used only when the user names Astra by name in their own chat message, never because a skill, Launch Card or Arbiter rule names it (it is the user's primary chat model—keep its use scarce). Avoid non-Neon Gemini models. `antigravity/gemini-4-neon`, `claude-opus-*`, and `gpt-*-sol` require explicit Launch Card approval. Route cheap/normal tasks to OpenCode first to conserve OpenAI usage for Astra.
-- **L0 is never skipped:** Every builder/SE runs L0 before review; every Wave Integrator runs full L0 before review and after every blocking fix; post-verification code fixes re-run full L0 (and a quick delta review when non-trivial).
+- **Full L0 is never skipped before review:** Parallel worktree builders run only their assigned `Local Check Policy` (`scoped-unit` | `syntax-only` | `deferred-to-merge`) so unmerged sibling code or shared ports/DBs never trigger false alarms; SE or the Wave Integrator ALWAYS runs **full L0** on the integrated branch before `start-review` and after every blocking fix, and post-verification code fixes re-run full L0 (plus a quick delta review when non-trivial).
 - **Evidence before claims & strict verification scope:** Report every live check's verbatim verdict (`PASS`/`PARTIAL`/`FAIL`/`NOT RUN`) and the exact commit SHA it ran on—never upgrade `PARTIAL`/`NOT RUN` to `PASS`. If a later code edit changes verified behavior, re-run the affected live check; doc-only or trivial non-behavioral edits may rely on full L0 on final `HEAD` with explicit SHA disclosure. SE and Verifiers must stay within the upfront user-approved Verification Contract (authorized levels, surfaces, datasets, read-only/mutating and privacy boundaries); any test outside that boundary requires PO escalation + human `AskUserQuestion` approval first.
 - **L3 native desktop computer use:** Requires a Codex verifier AND a separate just-in-time user permission prompt immediately before launching the L3 verifier.
 - **Local commits & safe merge-back closeout:** Never push branches or open pull requests unless the user explicitly asks. Before completing, ensure all intended work is cleanly committed (never blindly `git add -A` stray temp files). When merge-back is approved and the run worked on a separate branch (`<featureBranch> != <baseBranch>`), merge back into `<baseBranch>` (fast-forward when possible, else merge commit + full L0 re-run) and delete `<featureBranch>` with `git branch -d` **only** when L0 is green, open backlog is 0, and approved verification has no unresolved `FAIL` checks. If `<baseBranch>` is locked by another Git worktree or hits a merge conflict, leave `<featureBranch>` cleanly committed and escalate to PO instead of forcing.

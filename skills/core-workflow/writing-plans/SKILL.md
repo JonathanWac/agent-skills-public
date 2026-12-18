@@ -37,6 +37,11 @@ Every plan starts with this header:
 ## Review Focus
 - <Up to 5 failure modes or edge inputs the spec implies that could bite a real user — each pinned by a named test in the owning task>
 
+## Execution Strategy
+- **Recommended Mode:** `<solo-se | lead-builder | full-team>` — <1-line rationale based on coupling and independent tracks>
+- **Foundation / Wave 0 (optional):** <Shared types, contracts, schemas, central registrations, or 1 golden exemplar to commit first before fanning out; write `None` if unnecessary>
+- **Tracks / Work Packets:** <Group related tasks into cohesive 2–5 task execution slices (or continuous tracks) with `Depends On`, disjoint `Owned Paths`, suggested tier (`se-direct` | `cheap` | `mid`), and parallel `Local Check Policy` (`scoped-unit` | `syntax-only` | `deferred-to-merge`); write `Single cohesive track` for small plans>
+
 ## Verification Plan
 - **Level 0 (Unit — always required):** <Exact automated test, typecheck, lint, or build commands + pass criteria; or a `Gap:` naming what to add>
 - **Live behavioral checks:** <`V1`, `V2`, ... each with action, expected outcome, and lowest viable level: Level 1 (CLI), Level 2 (Browser — localhost UI), or Level 3 (Native Desktop UI — include `reasonCategory` + `browserNotViableReason`). Write `None` when L0 alone suffices.>
@@ -53,7 +58,7 @@ Every plan starts with this header:
 
 ## Task Structure
 
-Right-size each task to the smallest unit that has its own test cycle and is worth a fresh reviewer's gate. Fold scaffolding and docs into the task whose deliverable needs them.
+Keep each task a clear, verifiable deliverable—and fold scaffolding and docs into the task whose deliverable needs them. Separate **task granularity** (logical checkpoints in the plan) from **execution batching** (cohesive 2–5 task slices or continuous tracks worth a builder turn and reviewer gate, declared in `## Execution Strategy`).
 
 ```markdown
 ### Task N: <Component or Deliverable Name>
@@ -85,7 +90,7 @@ A plan records the decisions an implementer cannot make alone (files, names, sig
 Before sharing the plan, verify yourself (no subagent needed):
 1. **Spec coverage:** Every spec requirement maps to a task.
 2. **Unambiguity & proportion:** Every step determines one clear outcome without turning into a code transcript.
-3. **Consistency:** File paths, symbol names, and signatures match across tasks.
+3. **Consistency & Execution Topology:** File paths, symbol names, and signatures match across tasks; parallel tracks have non-overlapping `Owned Paths`, shared-file setup is pulled into Foundation / Wave 0, and each parallel track states its `Local Check Policy`.
 4. **Review Focus:** Each listed failure mode is pinned by a test in its owning task.
 5. **Verification coverage:** Exact L0 commands and real L1–L3 checks are grounded in `.agents/skills/verify-app/SKILL.md` (when present) or real repo commands.
 

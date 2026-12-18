@@ -2,7 +2,7 @@
 
 `agent-team-t3` supports three team-board execution layouts:
 - **`solo-se` (Compact Team — default for cohesive small/medium plans):** No worktrees and no Wave Integrator. The Senior Engineer implements directly on `feat/<slug>` across 1 or more sequential review waves (do not build Wave N+1 while Wave N review is pending unless PO explicitly authorizes overlap), runs full L0, transitions `building -> start-review`, dispatches a fresh Reviewer (different provider preferred when quota allows; sends `review-blocking` to SE), resets each wave (+ 1-line `wave-update` to PO if >1 wave), runs Cleanup Sweep & live verification (if approved), and completes.
-- **`lead-builder` (Lead SE + Serial Cheap Builders — default for medium-to-large sequential plans):** No worktrees and no Wave Integrator. A Mid-tier Senior Engineer stays clean on architecture/contracts, pre-declares `decisions`, and dispatches **1–2 tightly scoped tasks at a time** (~10–20 min slices) to a single cheap builder (`isolation: "shared"` on `feat/<slug>`). Each sequential builder commits cleanly, runs scoped L0, and records post-task contract `decisions` for the next slice; SE then runs full L0 and transitions directly `building -> start-review`.
+- **`lead-builder` (Lead SE + Serial Builders — default for medium-to-large sequential plans):** No worktrees and no Wave Integrator. A Mid-tier Senior Engineer stays clean on architecture/contracts, absorbs tiny contract/glue edits directly, pre-declares `decisions`, and dispatches **cohesive slices (typically 2–5 related tasks / 1 logical deliverable)** to a single cheap or mid builder (`isolation: "shared"` on `feat/<slug>`). Each sequential builder commits cleanly, runs scoped L0, and records post-task contract `decisions` for the next slice; SE then runs full L0 and transitions directly `building -> start-review`.
 - **`full-team` (Parallel Worktree Waves):** T3 Code's `delegate_task(..., isolation: "worktree")` creates each child checkout from committed `HEAD` in the active project's Git repository and leaves uncommitted working-tree edits out. This protocol keeps parallel waves race-free, reversible, and clean.
 
 ## 1. Pre-Flight & Multi-Repo Check
@@ -14,12 +14,11 @@ Before opening Wave 1, the Senior Engineer verifies:
    - If unrelated uncommitted edits exist on the current branch, pause and ask the Product Owner whether to commit/stash them or start from a clean base before branching.
 3. **Base & dedicated feature branch:** Record the starting `<baseBranch>` (`git branch --show-current`, typically `main`, matching the branch PO passed in the brief), then create and check out the agreed feature branch (e.g., `git checkout -b feat/<slug>`). All wave commits stay local on this branch until end-of-run closeout, and branches are never pushed or turned into PRs unless the user explicitly asks.
 
-## 2. Wave 0 Bootstrap (Empty / Unborn Repos)
+## 2. Wave 0 Bootstrap & Contract Freeze
 
-If `git rev-parse --verify HEAD` fails (greenfield repository with zero commits):
-1. Do **not** launch `isolation: "worktree"` yet—Git cannot branch a worktree from an unborn `HEAD`.
-2. Run **Wave 0** as a single shared-checkout scaffold task (`isolation: "shared"`) that initializes the project skeleton, verifies L0, and makes the initial bootstrap commit on `feat/<slug>`.
-3. Once `HEAD` exists, proceed normally with Wave 1+ parallel worktrees.
+- **Empty / unborn repos:** If `git rev-parse --verify HEAD` fails (greenfield repository with zero commits), do **not** launch `isolation: "worktree"` yet—Git cannot branch a worktree from an unborn `HEAD`. Run **Wave 0** as a single shared-checkout scaffold task (`isolation: "shared"`) that initializes the project skeleton, verifies L0, and makes the initial bootstrap commit on `feat/<slug>`.
+- **Contract Freeze / Foundation (optional Wave 0):** Before fanning out parallel worktrees on any repo, SE may commit shared types, interfaces, schemas, central router/config registrations, or 1 golden exemplar directly on `feat/<slug>` (using the plan's `Foundation / Wave 0` slice if declared). Because every worktree branches from that commit, parallel tracks compile cleanly against shared contracts and never collide on central files.
+- Once the foundation `HEAD` exists, proceed normally with Wave 1+ parallel worktrees.
 
 ## 3. Parallel Wave Execution (`full-team`, `Wave N`)
 
@@ -28,18 +27,23 @@ If `git rev-parse --verify HEAD` fails (greenfield repository with zero commits)
    - Pre-declare cross-module interfaces, types, schemas, or routes via `team_record_decision` **before** dispatching builders so parallel UI/API/test builders build against one contract from Minute 0.
    - Keep tightly coupled component markup and CSS in the **same** builder/wave rather than splitting JSX in Wave N and its styles in Wave N+1.
 2. **Dispatch Builders (`isolation: "worktree"`):**
-   - Partition work into 2–4 independent chunks with non-overlapping `ownedPaths` whenever possible.
+   - Partition work into **2–4 cohesive continuous tracks** (typically 2–5 related tasks per track rather than 1-task micro-slices) with non-overlapping `ownedPaths`, reusing any architect-declared `Execution Strategy`. Keep sequential dependent chains (e.g., Tasks `1–3` → `4–6`) inside **one continuous track** whenever they fit comfortably in one builder's context so warm context is preserved and unnecessary wave barriers are avoided.
+   - Assign every parallel builder an explicit **`Local Check Policy`** so parallel worktrees never trigger cross-track compile, typecheck, or shared-port/DB false alarms:
+     - `scoped-unit` *(default for self-contained tracks)*: run ONLY the exact file-scoped test/lint command for `ownedPaths`; forbid full-app test/build commands.
+     - `syntax-only`: track imports unmerged sibling code or sits mid-refactor; run file-local syntax/lint checks only and skip compile/tests until merge.
+     - `deferred-to-merge`: monolithic toolchain or shared-port/DB test suite where parallel runs collide; skip worktree tests/builds completely and rely on the unified post-merge full L0 gate.
    - Pre-register each builder via `team_register_member` (omit `threadId`), pass `isolation: "worktree"` and `mode: "async"` on each `delegate_task`, bind each returned `childThreadId` via `team_register_member`, and end the turn to receive completion wakeups (never poll `task_status`).
-   - Mid-flight contract revisions: a builder records the revision via `team_record_decision` and calls `team_prepare_message(..., kind: "contract-update")`. If the sibling is still `working`, `t3-team-board` permits a one-way `mode: "steer"` FYI; if the sibling already finished (`ready`/`done`), `t3-team-board` blocks waking the finished thread and leaves the decision on the board for the Wave Integrator.
+   - Mid-flight contract revisions: a builder records the revision via `team_record_decision` and calls `team_prepare_message(..., kind: "contract-update")`. If the sibling is still `working`, `t3-team-board` permits a one-way `mode: "steer"` FYI; if the sibling already finished (`ready`/`done`), `t3-team-board` blocks waking the finished thread and leaves the decision on the board for merge reconciliation.
 3. **Builder Ready Bar:**
-   - Every builder runs scoped L0 checks in its worktree, commits all changes on its worktree branch (never leaves dirty files), and calls `team_update_member(status: "ready", branch: ..., headSha: ...)`.
+   - Every builder runs ONLY its assigned `Local Check Policy` (never chasing compile/test failures outside `ownedPaths`), commits all changes on its worktree branch (never leaves dirty files), and calls `team_update_member(status: "ready", branch: ..., headSha: ..., handoffNote: ...)`.
 
 ## 4. Wave Integration & Full L0 Gate (`building -> integrating`, or Direct Review Shortcut)
 
-1. **`solo-se` / `lead-builder` / single-builder shortcut (skip Integrator):**
-   - In `solo-se` mode, `lead-builder` mode, or any `full-team` wave with **only 1 builder/task**, do **not** spin up a separate Wave Integrator. The Senior Engineer builds directly on `feat/<slug>`, delegates serial `isolation: "shared"` builder slice(s) directly on `feat/<slug>`, or merges the single worktree branch (`git merge --no-ff`), runs the full L0 gate, and calls `team_wave_transition(action: "start-review", mergedCommit: <HEAD>)` directly from `building`.
-2. **Multi-builder wave integration (`building -> integrating`):**
-   - Once all Wave N builders are `ready`, Senior Engineer calls `team_wave_transition(action: "start-integration")` and dispatches a disposable **Wave Integrator** (`isolation: "shared"` on `feat/<slug>`).
+1. **Direct Review Shortcut (skip Wave Integrator):**
+   - Use this in `solo-se`, `lead-builder`, any single-builder `full-team` wave, **and any clean 2–3 track parallel wave with disjoint `ownedPaths`**.
+   - Senior Engineer merges each builder branch onto `feat/<slug>` (`git merge --no-ff <branch> -m "wave-<N>: merge <memberId>"`), fixes minor cross-track wiring glue if any, runs the **full L0 gate once** on the unified `feat/<slug>` checkout, commits cleanly, and calls `team_wave_transition(action: "start-review", mergedCommit: <HEAD>)` directly from `building`.
+2. **Dedicated Wave Integrator (`building -> integrating` — complex or 4+ builder waves):**
+   - For heavy waves (4+ parallel builders or non-trivial overlapping integration), once all Wave N builders are `ready`, Senior Engineer calls `team_wave_transition(action: "start-integration")` and dispatches a disposable **Wave Integrator** (`isolation: "shared"` on `feat/<slug>`).
    - The Wave Integrator merges each builder branch in dependency order using `git merge --no-ff <branch> -m "wave-<N>: merge <memberId>"` so each builder's contribution remains inspectable and reversible.
    - Trivial glue (imports, barrel exports, minor recorded contract updates) is resolved inline; true semantic/architectural contradictions stop and escalate to the Senior Engineer (who either gives targeted guidance or dispatches a one-off conflict resolver).
    - Wave Integrator runs the **full L0 suite** (typecheck, lint, unit tests, build), commits any integration glue cleanly, and records `waveMergedCommit = git rev-parse HEAD`.
@@ -50,7 +54,7 @@ If `git rev-parse --verify HEAD` fails (greenfield repository with zero commits)
 2. Non-blocking findings (`minor`, `edge-case`, `polish`, `tech-debt`) are logged immediately to `team_backlog(action: "log")` and do **not** block the wave.
 3. If `blocking` findings exist:
    - **Always routed to `senior-engineer`:** Reviewer sends `review-blocking` to `toRole: "senior-engineer"` (`mode: "queue"`). Direct `reviewer -> integrator` messaging is disabled in `policy.py` to prevent wakeup races and silent deadlocks on peer-queued Integrator turns.
-   - **SE decides the fastest clean fix:** Dismiss invalid findings, apply trivial 1–2 line fixes directly on `feat/<slug>` (+ full L0 + commit), dispatch a focused fix builder (in `lead-builder`), OR send a `directive` (`mode: "queue"`) to the active **Wave Integrator** (in multi-builder `full-team` waves) and wait for `fix-ready` / `dispute`. Original Wave N parallel builders remain in stale worktrees and are NOT re-edited.
+   - **SE decides the fastest clean fix:** Dismiss invalid findings, apply trivial fixes directly on `feat/<slug>` (+ full L0 + commit), dispatch **one single focused fix builder** (`isolation: "shared"` on `feat/<slug>`, `waveNumber: N`) when no Integrator is active (including `lead-builder` and SE-merged parallel waves), OR send a `directive` (`mode: "queue"`) to the active **Wave Integrator** (when one was used) and wait for `fix-ready` / `dispute`. Re-run full L0 on `feat/<slug>` before delta review. Original Wave N parallel builders remain in stale worktrees and are NOT re-edited.
    - Senior Engineer then dispatches a **fresh delta-only `reviewer-pass2`** `delegate_task` (obeying T3's rule against sending `t3_thread_send` to a reviewer).
    - Hard cap enforced by `t3-team-board`: **2 fix+recheck rounds per wave** (Pass 1 → Fix 1 + Pass 2 → Fix 2 + Pass 3). Any 3rd blocking round or 4th reviewer registration is rejected and escalated to the Senior Engineer.
 

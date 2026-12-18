@@ -17,7 +17,7 @@ Turn an unsettled idea into a clear, verified design spec before writing a plan 
 
 ### 1. Ground Yourself First
 
-Before asking anything, inspect the relevant code, docs, configs, and recent git context until you can explain how the affected area works today and what this change will touch. Never ask questions the repository already answers, and never reopen already-settled decisions.
+Before asking anything, inspect the relevant code, docs, configs, and recent git context until you can explain how the affected area works today and what this change will touch. On large or multi-subsystem codebases, you may fan out 2–4 cheap read-only scouts in parallel (each returning a compact summary with file paths, seams, and constraints) so your planning context stays lean. Never ask questions the repository already answers, and never reopen already-settled decisions.
 
 ### 2. Grill Until Every Branch Is Resolved
 
